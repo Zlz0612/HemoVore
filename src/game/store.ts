@@ -1,0 +1,56 @@
+// 极简外部状态仓库：游戏循环低频推送快照给 React UI，避免每帧触发 React 渲染
+import type { Difficulty, UpgradeDef } from './config'
+
+export type Phase = 'title' | 'playing' | 'upgrade' | 'paused' | 'dead' | 'victory'
+
+export interface UIState {
+  phase: Phase
+  hp: number; maxHp: number
+  blood: number
+  mass: number
+  form: 'claw' | 'blade'
+  wave: number; waveTotal: number
+  killsLeft: number
+  kills: number
+  combo: number; comboT: number
+  dashReady: number
+  cds: Record<'spear' | 'nova' | 'devour' | 'dash', [number, number]>
+  stunned: boolean
+  difficulty: Difficulty
+  boss: null | { name: string; hp: number; maxHp: number; poise: number; phase: number; stunned: boolean }
+  banner: null | { id: number; title: string; sub: string; kind: 'wave' | 'evolve' | 'boss' | 'clear' }
+  prompt: string | null
+  choices: UpgradeDef[]
+  owned: Record<string, number>
+  stats: { time: number; kills: number; devours: number; maxCombo: number; maxMass: number; damage: number }
+  hurtPulse: number
+  muted: boolean
+  quality: 'high' | 'low'
+  showHelp: boolean
+}
+
+function savedDiff(): Difficulty {
+  try { const d = localStorage.getItem('hemo-diff'); if (d === 'normal' || d === 'hard' || d === 'nightmare') return d } catch { /* 无存储 */ }
+  return 'normal'
+}
+
+let state: UIState = {
+  phase: 'title', hp: 100, maxHp: 100, blood: 0, mass: 1, form: 'claw', wave: 0, waveTotal: 5,
+  killsLeft: 0, kills: 0, combo: 0, comboT: 0, dashReady: 1,
+  cds: { spear: [0, 1], nova: [0, 1], devour: [0, 1], dash: [0, 1] }, stunned: false, difficulty: savedDiff(), boss: null, banner: null, prompt: null,
+  choices: [], owned: {}, stats: { time: 0, kills: 0, devours: 0, maxCombo: 0, maxMass: 1, damage: 0 },
+  hurtPulse: 0, muted: false, quality: 'high', showHelp: true,
+}
+const subs = new Set<() => void>()
+
+export const store = {
+  get: () => state,
+  set(patch: Partial<UIState>) {
+    state = { ...state, ...patch }
+    subs.forEach((f) => f())
+  },
+  subscribe(f: () => void) {
+    subs.add(f)
+    return () => { subs.delete(f) }
+  },
+}
