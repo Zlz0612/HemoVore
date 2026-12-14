@@ -34,6 +34,7 @@ export function UI() {
       {ui.phase === 'paused' && <Pause ui={ui} />}
       {(ui.phase === 'dead' || ui.phase === 'victory') && <EndScreen ui={ui} />}
       <Corner ui={ui} />
+      <div className="watermark">Zlz0612</div>
     </>
   )
 }
