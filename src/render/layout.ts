@@ -7,7 +7,7 @@ export interface Box { x: number; z: number; w: number; d: number }
 export interface Sign { x: number; y: number; z: number; rot: number; k: number }
 export interface Layout { buildings: Bld[]; curbs: Box[]; lamps: [number, number][]; signs: Sign[]; dashes: Box[]; plazas: Rect[]; gates: Gate[] }
 
-function mulberry32(a: number) {
+export function mulberry32(a: number) {
   return () => {
     a |= 0; a = (a + 0x6d2b79f5) | 0
     let t = Math.imul(a ^ (a >>> 15), 1 | a)

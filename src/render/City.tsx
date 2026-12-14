@@ -4,9 +4,11 @@ import { useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { RoundedBox } from '@react-three/drei'
-import { ARENAS, type ArenaDef, type Obstacle } from '../game/arena'
+import { ARENAS, PYLONS, type ArenaDef, type Obstacle } from '../game/arena'
 import { buildLayout, type Box, type Layout } from './layout'
-import { makeWorldPBR } from './realMaterials'
+import { makeGroundPBR, makeWorldPBR } from './realMaterials'
+import { buildGroundMask, burlapTex, containerTex, crateTex, hazardTex, MASK_E, repeatTex, techPanelTex } from './groundTex'
+import { GroundDecals } from './GroundDecals'
 import { applyCutaway, makeBuildingMaterial, shared } from './materials'
 
 function canvasTex(w: number, h: number, draw: (c: CanvasRenderingContext2D) => void, repeat?: number) {
@@ -99,7 +101,16 @@ function Buildings({ L, A, demo }: { L: Layout; A: ArenaDef; demo: boolean }) {
   return <instancedMesh ref={ref} args={[geo, mat, L.buildings.length]} castShadow={!demo} receiveShadow={!demo} />
 }
 
-function Ground({ L, A, demo }: { L: Layout; A: ArenaDef; demo: boolean }) {
+/** 每关地面的铺装：分隔带石材与图案 */
+const GROUND_STYLE: { pattern: number; alt?: string; altScale?: number; altTint?: THREE.Color }[] = [
+  { pattern: 1, alt: 'concrete_pavement', altScale: 3, altTint: new THREE.Color(1.08, 1.03, 0.96) },
+  { pattern: 2 },
+  { pattern: 3 },
+]
+
+function Ground({ L, A, demo, level }: { L: Layout; A: ArenaDef; demo: boolean; level: number }) {
+  const mask = useMemo(() => demo ? null : buildGroundMask(A, L), [A, L, demo])
+  useEffect(() => () => mask?.dispose(), [mask])
   const mats = useMemo(() => demo
     ? {
       road: new THREE.MeshStandardMaterial({ map: asphaltTex(), roughness: 0.72, metalness: 0.05, color: A.theme.v1Road }),
@@ -108,11 +119,17 @@ function Ground({ L, A, demo }: { L: Layout; A: ArenaDef; demo: boolean }) {
       paint: new THREE.MeshStandardMaterial({ color: '#b8902a', roughness: 0.6 }),
     }
     : {
-      road: makeWorldPBR({ side: A.theme.road, scale: 5, wet: true }),
-      plaza: makeWorldPBR({ side: A.theme.plaza, scale: A.theme.plazaScale, wet: true }),
+      road: makeGroundPBR({
+        base: A.theme.road, scale: 5, mask: mask!, maskE: MASK_E, rain: A.theme.weather === 'rain',
+        stochastic: A.theme.road.startsWith('asphalt'), patchDark: A.theme.road.startsWith('asphalt'),
+      }),
+      plaza: makeGroundPBR({
+        base: A.theme.plaza, scale: A.theme.plazaScale, mask: mask!, maskE: MASK_E, rain: A.theme.weather === 'rain',
+        ...GROUND_STYLE[level] ?? { pattern: 0 }, pylons: GROUND_STYLE[level]?.pattern === 3 ? PYLONS : undefined,
+      }),
       curb: makeWorldPBR({ side: 'concrete_pavement', scale: 2 }),
       paint: new THREE.MeshStandardMaterial({ color: '#9a7a24', roughness: 0.75, transparent: true, opacity: 0.6 }),
-    }, [A, demo])
+    }, [A, demo, mask, level])
   // Demo 版的广场贴图按每块广场的尺寸重复
   const plazaMats = useMemo(() => L.plazas.map(([x0, x1]) => {
     if (!demo) return mats.plaza
@@ -133,15 +150,15 @@ function Ground({ L, A, demo }: { L: Layout; A: ArenaDef; demo: boolean }) {
           <planeGeometry args={[x1 - x0, z1 - z0]} />
         </mesh>
       ))}
-      {/* 广场中心装饰环（中央没有障碍物时） */}
-      {A.obstacles.every((o) => Math.hypot(o.x, o.z) > 6) && L.plazas.some(([a, b]) => b - a > 60) && (
+      {/* 广场中心装饰环（中央没有障碍物时）；写实版由地面着色器画 */}
+      {demo && A.obstacles.every((o) => Math.hypot(o.x, o.z) > 6) && L.plazas.some(([a, b]) => b - a > 60) && (
         <>
           <mesh rotation-x={-Math.PI / 2} position-y={0.012} material={mats.curb}><ringGeometry args={[9, 9.6, 64]} /></mesh>
           <mesh rotation-x={-Math.PI / 2} position-y={0.012} material={mats.curb}><ringGeometry args={[14, 14.3, 64]} /></mesh>
         </>
       )}
       <BoxSet items={L.curbs} h={0.16} y={0.08} mat={mats.curb} shadows={!demo} />
-      <BoxSet items={L.dashes} h={0.01} y={0.012} mat={mats.paint} />
+      {demo ? <BoxSet items={L.dashes} h={0.01} y={0.012} mat={mats.paint} /> : <GroundDecals A={A} L={L} />}
     </group>
   )
 }
@@ -181,6 +198,13 @@ function Lamps({ L, demo }: { L: Layout; demo: boolean }) {
   )
 }
 
+type ContainerMat = THREE.Material | { side: THREE.Material; end: THREE.Material }
+/** 集装箱六个面：长边是瓦楞 + 字样，短边是箱门。BoxGeometry 的面顺序：+x −x +y −y +z −z */
+function containerFaces(m: ContainerMat, longZ: boolean): THREE.Material | THREE.Material[] {
+  if (m instanceof THREE.Material) return m
+  return longZ ? [m.side, m.side, m.side, m.side, m.end, m.end] : [m.end, m.end, m.side, m.side, m.side, m.side]
+}
+
 function useGlow(r: number, g: number, b: number) {
   return useMemo(() => new THREE.MeshBasicMaterial({ color: new THREE.Color(r, g, b), toneMapped: false }), [r, g, b])
 }
@@ -199,16 +223,34 @@ function Props({ A, L, demo }: { A: ArenaDef; L: Layout; demo: boolean }) {
     const pbr = (side: string, scale: number, tint?: string) => demo
       ? new THREE.MeshStandardMaterial({ color: tint ?? '#6b6a66', roughness: 0.85, metalness: side === 'metal_plate' ? 0.6 : 0.05 })
       : makeWorldPBR({ side, scale, tint, metal: tint && side === 'metal_plate' ? 0.2 : 1 })
+    const uvMat = (t: { map: THREE.Texture; normalMap: THREE.Texture; roughnessMap?: THREE.Texture }, extra: THREE.MeshStandardMaterialParameters) =>
+      new THREE.MeshStandardMaterial({ map: t.map, normalMap: t.normalMap, roughnessMap: t.roughnessMap, ...extra })
+    const container = (c: string) => {
+      const side = uvMat(containerTex(false), { color: c, metalness: 0.45, roughness: 0.62 })
+      const end = uvMat(containerTex(true), { color: c, metalness: 0.45, roughness: 0.62 })
+      return { side, end }
+    }
+    const tech = techPanelTex()
+    const techMat = (rx: number, ry: number) => uvMat(repeatTex(tech, rx, ry), { color: '#c4c8d0', metalness: 0.85, roughness: 1 })
     return {
       concrete: pbr('concrete_wall_003', 1.6),
-      hazard: new THREE.MeshStandardMaterial({ color: '#a8781a', roughness: 0.7, metalness: 0.1, emissive: demo ? '#3a2000' : '#000000' }),
+      hazard: demo
+        ? new THREE.MeshStandardMaterial({ color: '#a8781a', roughness: 0.7, metalness: 0.1, emissive: '#3a2000' })
+        : uvMat(hazardTex(), { roughness: 0.75, metalness: 0.05 }),
       glass: demo ? new THREE.MeshStandardMaterial({ color: '#0c0d10', metalness: 0.9, roughness: 0.15 }) : new THREE.MeshPhysicalMaterial({ color: '#05070a', metalness: 0.2, roughness: 0.04, clearcoat: 1 }),
       tire: new THREE.MeshStandardMaterial({ color: '#0c0c0c', roughness: 0.95 }),
       stripe: new THREE.MeshStandardMaterial({ color: '#10204a', roughness: 0.4 }),
-      sand: new THREE.MeshStandardMaterial({ color: '#7d6c4c', roughness: 1 }),
+      sand: demo ? new THREE.MeshStandardMaterial({ color: '#7d6c4c', roughness: 1 }) : uvMat(burlapTex(), { roughness: 1, metalness: 0 }),
       metal: pbr('metal_plate', 2, '#8a8e96'),
-      crate: pbr('metal_plate', 1.5, '#6a5a3a'),
-      containers: [pbr('metal_plate', 2.5, '#8a3424'), pbr('metal_plate', 2.5, '#2e5578'), pbr('metal_plate', 2.5, '#6a6a2c')],
+      crate: demo ? pbr('metal_plate', 1.5, '#6a5a3a') : uvMat(crateTex(), { roughness: 0.85, metalness: 0.05 }),
+      containers: demo
+        ? [pbr('metal_plate', 2.5, '#8a3424'), pbr('metal_plate', 2.5, '#2e5578'), pbr('metal_plate', 2.5, '#6a6a2c')]
+        : [container('#9a3a26'), container('#2e5a80'), container('#6e6e30')],
+      /** 净化塔 / 核心外壳（圆柱 UV） */
+      coreBase: demo ? pbr('metal_plate', 2) : techMat(6, 1),
+      coreBody: demo ? pbr('metal_plate', 2) : techMat(3, 1),
+      pylonBody: demo ? pbr('metal_plate', 2) : techMat(2, 3),
+      pylonBase: demo ? pbr('metal_plate', 2) : techMat(2, 0.5),
       paints: { police: paint('#dcdde0'), van: paint('#34414e'), truck: paint('#3c4632'), c0: paint('#4a1414'), c1: paint('#1a2634'), c2: paint('#262626') } as Record<string, THREE.Material>,
     }
   }, [demo])
@@ -265,7 +307,7 @@ function Props({ A, L, demo }: { A: ArenaDef; L: Layout; demo: boolean }) {
             return (
               <group key={i} position={[o.x, 0, o.z]}>
                 <mesh position-y={0.5} material={mats.concrete} castShadow={sh} receiveShadow={sh}><boxGeometry args={[o.hw * 2, 1, o.hd * 2]} /></mesh>
-                <mesh position-y={0.85} material={mats.hazard}><boxGeometry args={[o.hw * 2 + 0.02, 0.12, o.hd * 2 + 0.02]} /></mesh>
+                <mesh position-y={0.95} material={mats.hazard}><boxGeometry args={[o.hw * 2 + 0.02, 0.12, o.hd * 2 + 0.02]} /></mesh>
               </group>
             )
           case 'sandbag': {
@@ -283,7 +325,7 @@ function Props({ A, L, demo }: { A: ArenaDef; L: Layout; demo: boolean }) {
           case 'container':
             return (
               <group key={i} position={[o.x, 0, o.z]}>
-                <mesh position-y={1.3} material={mats.containers[i % 3]} castShadow={sh} receiveShadow={sh}><boxGeometry args={[o.hw * 2, 2.6, o.hd * 2]} /></mesh>
+                <mesh position-y={1.3} castShadow={sh} receiveShadow={sh} material={containerFaces(mats.containers[i % 3], o.hd > o.hw)}><boxGeometry args={[o.hw * 2, 2.6, o.hd * 2]} /></mesh>
                 <mesh position-y={2.62} material={mats.metal}><boxGeometry args={[o.hw * 2 + 0.06, 0.06, o.hd * 2 + 0.06]} /></mesh>
               </group>
             )
@@ -292,8 +334,8 @@ function Props({ A, L, demo }: { A: ArenaDef; L: Layout; demo: boolean }) {
           case 'pylon':
             return (
               <group key={i} position={[o.x, 0, o.z]}>
-                <mesh position-y={0.4} material={mats.metal} castShadow={sh} receiveShadow={sh}><boxGeometry args={[o.hw * 2 + 0.4, 0.8, o.hd * 2 + 0.4]} /></mesh>
-                <mesh position-y={5} material={mats.metal} castShadow={sh}><cylinderGeometry args={[0.7, 1.15, 9.2, 10]} /></mesh>
+                <mesh position-y={0.4} material={mats.pylonBase} castShadow={sh} receiveShadow={sh}><boxGeometry args={[o.hw * 2 + 0.4, 0.8, o.hd * 2 + 0.4]} /></mesh>
+                <mesh position-y={5} material={mats.pylonBody} castShadow={sh}><cylinderGeometry args={[0.7, 1.15, 9.2, 20]} /></mesh>
                 {[2.4, 4.6, 6.8].map((y) => <mesh key={y} position-y={y} rotation-x={Math.PI / 2} material={pylonGlow}><torusGeometry args={[1.05 - y * 0.04, 0.09, 6, 24]} /></mesh>)}
                 <mesh position-y={10} material={pylonGlow}><icosahedronGeometry args={[0.6, 1]} /></mesh>
               </group>
@@ -301,10 +343,10 @@ function Props({ A, L, demo }: { A: ArenaDef; L: Layout; demo: boolean }) {
           case 'core':
             return (
               <group key={i} position={[o.x, 0, o.z]}>
-                <mesh position-y={1} material={mats.metal} castShadow={sh} receiveShadow={sh}><cylinderGeometry args={[o.hw * 1.15, o.hw * 1.3, 2, 20]} /></mesh>
+                <mesh position-y={1} material={mats.coreBase} castShadow={sh} receiveShadow={sh}><cylinderGeometry args={[o.hw * 1.15, o.hw * 1.3, 2, 40]} /></mesh>
                 <mesh position-y={2.05} rotation-x={-Math.PI / 2} material={coreGlow}><ringGeometry args={[o.hw * 0.75, o.hw * 1.05, 32]} /></mesh>
                 <mesh position-y={7} material={coreGlow}><cylinderGeometry args={[0.7, 0.9, 10, 12, 1, true]} /></mesh>
-                <mesh position-y={4} material={mats.metal} castShadow={sh}><cylinderGeometry args={[o.hw * 0.55, o.hw * 0.75, 4, 16]} /></mesh>
+                <mesh position-y={4} material={mats.coreBody} castShadow={sh}><cylinderGeometry args={[o.hw * 0.55, o.hw * 0.75, 4, 32]} /></mesh>
               </group>
             )
           default:
@@ -361,7 +403,7 @@ export function City({ level = 0, demo = false }: { level?: number; demo?: boole
   const L = useMemo(() => buildLayout(A), [A])
   return (
     <group>
-      <Ground L={L} A={A} demo={demo} />
+      <Ground L={L} A={A} demo={demo} level={level} />
       <Buildings L={L} A={A} demo={demo} />
       <Lamps L={L} demo={demo} />
       <Props A={A} L={L} demo={demo} />
