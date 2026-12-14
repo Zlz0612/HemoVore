@@ -60,11 +60,13 @@ export interface WorldPBROpts {
   wet?: boolean
   tint?: THREE.ColorRepresentation
   normalScale?: number
+  /** 金属度倍率（默认 1）。刷漆的金属表面要调低，否则夜景里只反射黑色天空 */
+  metal?: number
 }
 
 /** 世界坐标映射的 PBR 材质。只适合轴对齐的面（方盒、地面），法线按面朝向构造切线空间。 */
 export function makeWorldPBR(o: WorldPBROpts) {
-  const m = new THREE.MeshStandardMaterial({ color: o.tint ?? '#ffffff', roughness: 1, metalness: 1 })
+  const m = new THREE.MeshStandardMaterial({ color: o.tint ?? '#ffffff', roughness: 1, metalness: o.metal ?? 1 })
   const sB = o.sideB ?? o.side
   const top = o.top ?? o.side
   m.onBeforeCompile = (sh) => {
@@ -150,6 +152,8 @@ export function makeWorldPBR(o: WorldPBROpts) {
         // 积水反射去色：HDRI 里的钠灯偏黄绿，直接反射会像一滩荧光液
         reflectedLight.indirectSpecular = mix(reflectedLight.indirectSpecular, vec3(dot(reflectedLight.indirectSpecular, vec3(0.3, 0.5, 0.2))) * vec3(0.9, 0.95, 1.1), rWet * 0.8);`)
   }
+  // 着色器代码随选项变化（窗户/积水），程序缓存键要区分开，否则会复用别的变体
+  m.customProgramCacheKey = () => `wpbr-${o.windows ? 1 : 0}${o.wet ? 1 : 0}`
   return m
 }
 

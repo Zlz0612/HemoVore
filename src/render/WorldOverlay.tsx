@@ -60,9 +60,11 @@ export function WorldOverlay() {
       v.set(x, y, z).project(camera)
       return v.z < 1 && Math.abs(v.x) < 1.2 && Math.abs(v.y) < 1.2
     }
+    // 选卡/暂停/武器库等弹窗时隐藏世界 UI，避免透过半透明背景压在界面文字上
+    const hide = world.phase !== 'playing'
     world.dmgNums.forEach((d, i) => {
       const el = E.nums[i]
-      if (d.t > 0.9 || world.phase === 'title') { if (el.style.display !== 'none') el.style.display = 'none'; return }
+      if (d.t > 0.9 || hide) { if (el.style.display !== 'none') el.style.display = 'none'; return }
       if (!proj(d.x, d.y, d.z)) { el.style.display = 'none'; return }
       if (el.style.display === 'none') el.style.display = 'block'
       const val = d.kind === 3 ? d.v + 100000 : d.v
@@ -81,7 +83,7 @@ export function WorldOverlay() {
     })
     let bi = 0
     for (const e of world.enemies) {
-      if (!e.active || !e.def.elite || bi >= E.bars.length) continue
+      if (hide || !e.active || !e.def.elite || bi >= E.bars.length) continue
       const b = E.bars[bi++]
       if (!proj(e.x, e.y + 2.35 * e.def.scale, e.z)) { b.root.style.display = 'none'; continue }
       b.root.style.display = 'block'
@@ -96,7 +98,7 @@ export function WorldOverlay() {
     for (; bi < E.bars.length; bi++) E.bars[bi].root.style.display = 'none'
 
     const p = world.player, M = E.me
-    if (world.phase === 'title' || world.phase === 'levels' || p.dead || !proj(p.x, 0, p.z)) {
+    if (hide || p.dead || !proj(p.x, 0, p.z)) {
       if (M.root.style.display !== 'none') M.root.style.display = 'none'
     } else {
       if (M.root.style.display === 'none') M.root.style.display = 'block'

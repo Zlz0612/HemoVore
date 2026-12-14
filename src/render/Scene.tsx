@@ -4,7 +4,7 @@ import { Environment, PerformanceMonitor } from '@react-three/drei'
 import { Bloom, ChromaticAberration, EffectComposer, N8AO, Noise, SMAA, ToneMapping, Vignette } from '@react-three/postprocessing'
 import { BlendFunction, ToneMappingMode, type ChromaticAberrationEffect } from 'postprocessing'
 import * as THREE from 'three'
-import { world, step } from '../game/world'
+import { world, step, inMenu } from '../game/world'
 import { endFrame, input } from '../game/input'
 import { fxClock, Q } from '../game/fx'
 import { store } from '../game/store'
@@ -19,6 +19,7 @@ import { Boss } from './Boss'
 import { Blood } from './Blood'
 import { Effects } from './Effects'
 import { WorldOverlay } from './WorldOverlay'
+import { Weather } from './Weather'
 // Demo 模式：第一版的风格化渲染层（玩法逻辑与写实版共用）
 import { City as CityV1 } from './v1/City'
 import { Player as PlayerV1 } from './v1/Player'
@@ -56,7 +57,7 @@ function GameLoop() {
     // 3) 相机
     const p = world.player
     const c = cur.current
-    if (world.phase === 'title') {
+    if (inMenu()) {
       const a = world.realTime * 0.06
       camTarget.set(Math.sin(a) * 46, 26, Math.cos(a) * 46)
       look.set(0, 2, 0)
@@ -87,6 +88,9 @@ function GameLoop() {
     look.copy(c.look); look.x += world.kickX * 0.6; look.z += world.kickZ * 0.6
     camera.lookAt(look)
     shared.camPos.value.copy(camera.position)
+    // 遮挡镂空：菜单里关闭；局内围绕玩家，体型越大、镜头越远，圆越大
+    if (inMenu()) shared.focus.value.w = 0
+    else shared.focus.value.set(p.x, 1 + p.size * 0.6, p.z, 5.5 + p.size * 1.6)
   }, -2)
   return null
 }
@@ -106,7 +110,7 @@ function MoonLight({ color, shadows }: { color: string; shadows: boolean }) {
   }, [])
   useFrame((st) => {
     const l = ref.current
-    const p = world.phase === 'title' ? { x: 0, z: 0 } : world.player
+    const p = inMenu() ? { x: 0, z: 0 } : world.player
     // 对齐阴影贴图像素，防止移动时阴影边缘闪烁
     const snap = 68 / 2048
     const x = Math.round(p.x / snap) * snap, z = Math.round(p.z / snap) * snap
@@ -157,7 +161,8 @@ export function Scene() {
   const quality = useQuality()
   const style = useSyncExternalStore(store.subscribe, () => store.get().style)
   const demo = style === 'demo'
-  const A = LEVELS[useSyncExternalStore(store.subscribe, () => store.get().level)].atmos
+  const level = useSyncExternalStore(store.subscribe, () => store.get().level)
+  const A = LEVELS[level].atmos
   const setDpr = useThree((s) => s.setDpr)
   useEffect(() => {
     Q.high = quality === 'high'
@@ -192,7 +197,7 @@ export function Scene() {
       <GameLoop />
       {demo ? (
         <>
-          {!off('city') && <CityV1 />}
+          {!off('city') && <CityV1 level={level} key={'c' + level} />}
           {!off('blood') && <BloodV1 />}
           <EnemiesV1 />
           <PlayerV1 />
@@ -200,7 +205,7 @@ export function Scene() {
         </>
       ) : (
         <>
-          {!off('city') && <City />}
+          {!off('city') && <City level={level} key={'c' + level} />}
           {!off('blood') && <Blood />}
           <Suspense fallback={null}><Enemies /></Suspense>
           <Suspense fallback={null}><Player /></Suspense>
@@ -209,6 +214,7 @@ export function Scene() {
         </>
       )}
       {!off('fx') && <Effects />}
+      {!off('weather') && <Weather kind={LEVELS[level].arena.theme.weather} />}
       <WorldOverlay />
       {quality === 'high' && !off('post') && <PostFX demo={demo} key={style} />}
     </>

@@ -1,75 +1,4 @@
-import { clamp } from './math'
-
-// ───────────────────────── 场地 ─────────────────────────
-// 可行走区域 = 中央广场 ∪ 南北/东西两条大道（封锁线截断）
-export const PLAZA = 40
-export const AVENUE = 8
-export const AVENUE_END = 56
-
-const regions = [
-  [-PLAZA, PLAZA, -PLAZA, PLAZA],
-  [-AVENUE, AVENUE, -AVENUE_END, AVENUE_END],
-  [-AVENUE_END, AVENUE_END, -AVENUE, AVENUE],
-] as const
-
-/** 把圆形实体约束在可行走区域内，返回是否被修正（用于冲锋撞墙判定） */
-export function clampWalkable(p: { x: number; z: number }, r: number): boolean {
-  let bestD = Infinity, bx = p.x, bz = p.z
-  for (const [x0, x1, z0, z1] of regions) {
-    const cx = clamp(p.x, x0 + r, x1 - r)
-    const cz = clamp(p.z, z0 + r, z1 - r)
-    const d = (cx - p.x) ** 2 + (cz - p.z) ** 2
-    if (d === 0) return false
-    if (d < bestD) { bestD = d; bx = cx; bz = cz }
-  }
-  p.x = bx; p.z = bz
-  return true
-}
-
-/** 广场内的障碍物（车辆、水泥路障） AABB */
-export interface Obstacle { x: number; z: number; hw: number; hd: number; rot: number; kind: 'car' | 'police' | 'barrier' | 'van' }
-export const OBSTACLES: Obstacle[] = [
-  { x: -22, z: -14, hw: 1.1, hd: 2.3, rot: 0, kind: 'police' },
-  { x: -18.5, z: -16, hw: 1.1, hd: 2.3, rot: 0, kind: 'car' },
-  { x: 24, z: 18, hw: 2.3, hd: 1.1, rot: Math.PI / 2, kind: 'police' },
-  { x: 19, z: 25, hw: 1.3, hd: 2.8, rot: 0, kind: 'van' },
-  { x: 14, z: -27, hw: 2.3, hd: 1.1, rot: Math.PI / 2, kind: 'car' },
-  { x: -27, z: 22, hw: 1.1, hd: 2.3, rot: 0, kind: 'car' },
-  { x: -10, z: 30, hw: 2.0, hd: 0.45, rot: 0, kind: 'barrier' },
-  { x: 10, z: 8, hw: 0.45, hd: 2.0, rot: 0, kind: 'barrier' },
-  { x: -30, z: -30, hw: 2.0, hd: 0.45, rot: 0, kind: 'barrier' },
-  { x: 31, z: -12, hw: 0.45, hd: 2.0, rot: 0, kind: 'barrier' },
-]
-
-export function pushOutObstacles(p: { x: number; z: number }, r: number): boolean {
-  let hit = false
-  for (const o of OBSTACLES) {
-    const cx = clamp(p.x, o.x - o.hw, o.x + o.hw)
-    const cz = clamp(p.z, o.z - o.hd, o.z + o.hd)
-    const dx = p.x - cx, dz = p.z - cz
-    const d2 = dx * dx + dz * dz
-    if (d2 < r * r) {
-      hit = true
-      if (d2 > 1e-6) {
-        const d = Math.sqrt(d2)
-        p.x = cx + (dx / d) * r
-        p.z = cz + (dz / d) * r
-      } else {
-        // 中心在盒内：沿最短轴推出
-        const ox = o.hw + r - Math.abs(p.x - o.x)
-        const oz = o.hd + r - Math.abs(p.z - o.z)
-        if (ox < oz) p.x += Math.sign(p.x - o.x || 1) * ox
-        else p.z += Math.sign(p.z - o.z || 1) * oz
-      }
-    }
-  }
-  return hit
-}
-
-export function pointInObstacle(x: number, z: number) {
-  for (const o of OBSTACLES) if (Math.abs(x - o.x) < o.hw && Math.abs(z - o.z) < o.hd) return true
-  return false
-}
+import { ARENAS, type ArenaDef } from './arena'
 
 // ───────────────────────── 敌人 ─────────────────────────
 export type EnemyType = 'thug' | 'gunner' | 'brute' | 'hunter' | 'bomber'
@@ -122,41 +51,59 @@ export const WAVES: WaveDef[] = [
 ]
 
 // ───────────────────────── 关卡 ─────────────────────────
-// 每关 = 若干夜 + 终夜首领。通关第 N 关解锁第 N+1 关（进度存 localStorage）
+// 每关 = 独立场地 + 若干夜 + 终夜首领。通关第 N 关解锁第 N+1 关（进度存 localStorage）
 export interface Atmos { bg: string; fog: string; fogD: number; sky: string; ground: string; key: string; rim: string }
+export type Mutator = 'none' | 'mortar' | 'pylons'
 export interface LevelDef {
   id: number; name: string; place: string; desc: string
+  /** 关卡卡片上的规模 / 机制说明 */
+  size: string; feature: string
   waves: WaveDef[]
-  hp: number; dmg: number; bullet: number; bossHp: number
+  hp: number; dmg: number; bullet: number
+  boss: { name: string; sub: string; hp: number; rage: number; missiles: number }
+  /** 金币掉落倍率 */
+  coin: number
+  mutator: Mutator
+  arena: ArenaDef
   atmos: Atmos
 }
 export const LEVELS: LevelDef[] = [
   {
     id: 1, name: '血夜初醒', place: '中央广场', desc: '在封锁的广场上醒来，撕开第一道防线。',
-    waves: WAVES, hp: 1, dmg: 1, bullet: 1, bossHp: 1,
-    atmos: { bg: '#07040b', fog: '#1a1424', fogD: 0.0085, sky: '#8a9ad0', ground: '#3a2028', key: '#c0ccff', rim: '#ff7a5a' },
+    size: '开阔广场 · 4 条大道', feature: '无特殊机制，熟悉武器与吞噬',
+    waves: WAVES, hp: 1, dmg: 1, bullet: 1,
+    boss: { name: '净化者 · 零号', sub: 'PURIFIER-0 · 城市防卫最终兵器', hp: 1, rage: 1.3, missiles: 9 },
+    coin: 1, mutator: 'none', arena: ARENAS[0],
+    atmos: { bg: '#07040b', fog: '#1a1424', fogD: 0.0075, sky: '#8a9ad0', ground: '#3a2028', key: '#c0ccff', rim: '#ff7a5a' },
   },
   {
-    id: 2, name: '封锁区', place: '军管街区', desc: '火力网更密，精英更早登场，自爆兵成群。',
+    id: 2, name: '封锁区', place: '军管街区', desc: '雨夜里的井字街区。火力网更密，精英更早登场。',
+    size: '井字街道 · 12 个入口', feature: '炮击：地面红圈会定时落弹，也能炸伤敌人',
     waves: [
-      { title: '第一夜 · 宵禁', sub: '枪手从一开始就在等你', spawns: { thug: 20, gunner: 12, bomber: 4 }, maxAlive: 15, interval: 0.48 },
-      { title: '第二夜 · 交叉火力', sub: '别站在枪线的交点上', spawns: { thug: 18, gunner: 18, bomber: 6, brute: 1 }, maxAlive: 18, interval: 0.42 },
-      { title: '第三夜 · 铁幕', sub: '两名「重装处刑者」并肩推进', spawns: { thug: 20, gunner: 14, bomber: 8, brute: 2, hunter: 1 }, maxAlive: 20, interval: 0.4 },
-      { title: '第四夜 · 围猎', sub: '猎杀小队全员出动', spawns: { thug: 18, gunner: 16, bomber: 10, brute: 2, hunter: 4 }, maxAlive: 23, interval: 0.36 },
+      { title: '第一夜 · 宵禁', sub: '枪手从街角等你——转角处他们看不见你', spawns: { thug: 22, gunner: 14, bomber: 4 }, maxAlive: 16, interval: 0.46 },
+      { title: '第二夜 · 交叉火力', sub: '别站在两条街的交点上', spawns: { thug: 20, gunner: 20, bomber: 8, brute: 1 }, maxAlive: 19, interval: 0.4 },
+      { title: '第三夜 · 铁幕', sub: '两名「重装处刑者」并肩推进；街道狭窄，引它们撞墙', spawns: { thug: 22, gunner: 16, bomber: 10, brute: 2, hunter: 1 }, maxAlive: 21, interval: 0.38 },
+      { title: '第四夜 · 围猎', sub: '猎杀小队全员出动', spawns: { thug: 20, gunner: 18, bomber: 12, brute: 2, hunter: 4 }, maxAlive: 24, interval: 0.34 },
     ],
-    hp: 1.2, dmg: 1.15, bullet: 1.1, bossHp: 1.35,
-    atmos: { bg: '#050709', fog: '#141c22', fogD: 0.0095, sky: '#7aa8c0', ground: '#2a2420', key: '#b8e0ff', rim: '#ffb040' },
+    hp: 1.3, dmg: 1.25, bullet: 1.12,
+    boss: { name: '净化者 · 一型', sub: 'PURIFIER-I · 军管区镇压型', hp: 1.45, rage: 1.4, missiles: 12 },
+    coin: 1.35, mutator: 'mortar', arena: ARENAS[1],
+    atmos: { bg: '#04060a', fog: '#121a22', fogD: 0.0105, sky: '#7aa8c0', ground: '#2a2420', key: '#b8e0ff', rim: '#ffb040' },
   },
   {
     id: 3, name: '猩红黎明', place: '净化中枢', desc: '最后的夜晚。天亮之前，吞下整座城市。',
+    size: '巨型金属广场 · 净化核心', feature: '净化塔：四座塔轮流放出冲击环，跳过或冲刺穿过',
     waves: [
-      { title: '第一夜 · 血月', sub: '它们知道你要来', spawns: { thug: 22, gunner: 14, bomber: 6, hunter: 1 }, maxAlive: 18, interval: 0.42 },
-      { title: '第二夜 · 绞肉机', sub: '重装与猎杀者混编', spawns: { thug: 20, gunner: 16, bomber: 8, brute: 2, hunter: 2 }, maxAlive: 21, interval: 0.38 },
-      { title: '第三夜 · 焦土', sub: '榴弹与自爆兵会把地面炸成火海', spawns: { thug: 18, gunner: 18, bomber: 14, brute: 2, hunter: 3 }, maxAlive: 24, interval: 0.34 },
-      { title: '第四夜 · 最后防线', sub: '活下来，就是黎明', spawns: { thug: 22, gunner: 18, bomber: 10, brute: 3, hunter: 4 }, maxAlive: 26, interval: 0.32 },
+      { title: '第一夜 · 血月', sub: '它们知道你要来', spawns: { thug: 24, gunner: 16, bomber: 6, hunter: 1 }, maxAlive: 20, interval: 0.4 },
+      { title: '第二夜 · 绞肉机', sub: '重装与猎杀者混编', spawns: { thug: 22, gunner: 18, bomber: 10, brute: 2, hunter: 2 }, maxAlive: 23, interval: 0.36 },
+      { title: '第三夜 · 焦土', sub: '榴弹与自爆兵会把地面炸成火海', spawns: { thug: 20, gunner: 20, bomber: 16, brute: 2, hunter: 3 }, maxAlive: 26, interval: 0.32 },
+      { title: '第四夜 · 净化协议', sub: '净化塔全功率运转', spawns: { thug: 24, gunner: 20, bomber: 12, brute: 3, hunter: 4 }, maxAlive: 28, interval: 0.3 },
+      { title: '第五夜 · 最后防线', sub: '活下来，就是黎明', spawns: { thug: 26, gunner: 22, bomber: 14, brute: 4, hunter: 5 }, maxAlive: 30, interval: 0.28 },
     ],
-    hp: 1.4, dmg: 1.3, bullet: 1.2, bossHp: 1.75,
-    atmos: { bg: '#0b0305', fog: '#2a0c10', fogD: 0.009, sky: '#c08a90', ground: '#401418', key: '#ffd0c0', rim: '#ff3040' },
+    hp: 1.6, dmg: 1.45, bullet: 1.25,
+    boss: { name: '净化者 · 终型', sub: 'PURIFIER-Ω · 中枢守卫', hp: 1.9, rage: 1.55, missiles: 15 },
+    coin: 1.7, mutator: 'pylons', arena: ARENAS[2],
+    atmos: { bg: '#0b0305', fog: '#2a0c10', fogD: 0.0085, sky: '#c08a90', ground: '#401418', key: '#ffd0c0', rim: '#ff3040' },
   },
 ]
 
@@ -170,35 +117,20 @@ export function saveUnlocked(n: number) {
   try { localStorage.setItem(PROG_KEY, String(n)) } catch { /* 无存储 */ }
 }
 
-// ───────────────────────── 玩家攻击 ─────────────────────────
-export interface AttackDef { dur: number; hitAt: number; dmg: number; range: number; arc: number; knock: number; lunge: number; swing: number; heavy?: boolean }
-export const ATTACKS: Record<'claw' | 'blade', AttackDef[]> = {
-  claw: [
-    { dur: 0.3, hitAt: 0.09, dmg: 15, range: 2.7, arc: 2.5, knock: 6, lunge: 5, swing: 1 },
-    { dur: 0.3, hitAt: 0.09, dmg: 15, range: 2.7, arc: 2.5, knock: 6, lunge: 5, swing: -1 },
-    { dur: 0.48, hitAt: 0.2, dmg: 34, range: 3.6, arc: Math.PI * 2, knock: 15, lunge: 2, swing: 0, heavy: true },
-  ],
-  blade: [
-    { dur: 0.42, hitAt: 0.15, dmg: 28, range: 4.6, arc: 3.3, knock: 9, lunge: 6, swing: 1 },
-    { dur: 0.42, hitAt: 0.15, dmg: 28, range: 4.6, arc: 3.3, knock: 9, lunge: 6, swing: -1 },
-    { dur: 0.62, hitAt: 0.26, dmg: 60, range: 5.6, arc: Math.PI * 2, knock: 18, lunge: 3, swing: 2, heavy: true },
-  ],
-}
-
 // 技能冷却（秒）
 export const SPEAR_CD = 0.9
 export const NOVA_CD = 14
 export const DEVOUR_CD = 4
 export const DASH_CD = 1.1
-export const FORM_CD = 0.6
+export const FORM_CD = 0.35
 
 // ───────────────────────── 难度 ─────────────────────────
 export type Difficulty = 'normal' | 'hard' | 'nightmare'
-export interface DiffDef { name: string; desc: string; dmg: number; hp: number; aggro: number; bullet: number; heal: number; extraElite: number; score: number }
+export interface DiffDef { name: string; desc: string; dmg: number; hp: number; aggro: number; bullet: number; heal: number; extraElite: number; score: number; coin: number }
 export const DIFFS: Record<Difficulty, DiffDef> = {
-  normal: { name: '普通', desc: '体验爽快割草', dmg: 1.35, hp: 1, aggro: 1, bullet: 1, heal: 1, extraElite: 0, score: 1 },
-  hard: { name: '困难', desc: '伤害更高、回复减少，需要走位', dmg: 2.1, hp: 1.3, aggro: 0.7, bullet: 1.15, heal: 0.5, extraElite: 1, score: 1.5 },
-  nightmare: { name: '噩梦', desc: '一步走错就会被净化', dmg: 2.8, hp: 1.6, aggro: 0.55, bullet: 1.3, heal: 0.32, extraElite: 2, score: 2.2 },
+  normal: { name: '普通', desc: '体验爽快割草', dmg: 1.35, hp: 1, aggro: 1, bullet: 1, heal: 1, extraElite: 0, score: 1, coin: 1 },
+  hard: { name: '困难', desc: '伤害更高、回复减少，需要走位', dmg: 2.1, hp: 1.3, aggro: 0.7, bullet: 1.15, heal: 0.5, extraElite: 1, score: 1.5, coin: 1.3 },
+  nightmare: { name: '噩梦', desc: '一步走错就会被净化', dmg: 2.8, hp: 1.6, aggro: 0.55, bullet: 1.3, heal: 0.32, extraElite: 2, score: 2.2, coin: 1.6 },
 }
 
 export const SPEAR_COST = 10

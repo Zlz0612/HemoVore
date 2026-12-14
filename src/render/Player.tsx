@@ -2,8 +2,9 @@
 import { use, useMemo, useRef, type RefObject } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
-import { ATTACKS } from '../game/config'
+import { WEAPONS, type AnimKey, type WeaponId } from '../game/weapons'
 import { world } from '../game/world'
+import { PropMeshes, RIGHT_PROPS, WHIP_SEGS, useWeaponGeos, writeWhip } from './weaponMeshes'
 import { damp, TAU } from '../game/math'
 import { makeBloodLiquid } from './materials'
 import { AnimCtl, ctlAttach, findExtreme, loadChar, makeAnimGeometry, makeAnimMaterials, type CharAsset } from './anim/charAsset'
@@ -11,16 +12,18 @@ import { AnimCtl, ctlAttach, findExtreme, loadChar, makeAnimGeometry, makeAnimMa
 const ease = (x: number) => 1 - Math.pow(1 - x, 3)
 
 interface AtkClip { key: string; start: number; hit: number; end: number }
-/** 每段攻击对应的片段区间：start → 出手帧 hit → end */
-function atkClips(a: CharAsset): Record<'claw' | 'blade', AtkClip[]> {
+/** 每种动作对应的片段区间：start → 出手帧 hit → end */
+function atkClips(a: CharAsset): Record<AnimKey, AtkClip> {
   const seg = (key: string, hit: number, pre: number, post: number): AtkClip => ({ key, hit, start: Math.max(0, hit - pre), end: Math.min(a.clips[key].dur - 0.01, hit + post) })
   const swipeR = findExtreme(a, 'swipe', 'handR', 2, 1, 0, 0.5)
   const swipeL = findExtreme(a, 'swipe', 'handL', 2, 1, 0.35, 1)
   const punch = findExtreme(a, 'punch', 'handR', 2, 1, 0, 0.8)
   const jump = findExtreme(a, 'jump', 'handR', 1, -1, 0.3, 0.9)
   return {
-    claw: [seg('swipe', swipeR, 0.45, 0.45), seg('swipe', swipeL, 0.45, 0.45), seg('jump', jump, 0.7, 0.6)],
-    blade: [seg('punch', punch, 0.4, 0.45), seg('swipe', swipeL, 0.45, 0.45), seg('swipe', swipeR, 0.5, 0.6)],
+    swipeR: seg('swipe', swipeR, 0.45, 0.45), swipeL: seg('swipe', swipeL, 0.45, 0.45),
+    bigR: seg('punch', punch, 0.4, 0.45), bigL: seg('swipe', swipeL, 0.45, 0.45),
+    slam: seg('jump', jump, 0.7, 0.6), spin: seg('swipe', swipeR, 0.5, 0.6),
+    thrust: seg('punch', punch, 0.35, 0.4), shoot: seg('punch', punch, 0.16, 0.22),
   }
 }
 
@@ -38,7 +41,9 @@ export function Player() {
   const a = use(loadChar('mutant'))
   const root = useRef<THREE.Group>(null!)
   const meshRef = useRef<THREE.InstancedMesh>(null!)
-  const blade = useRef<THREE.Group>(null!)
+  const props = useRef<Partial<Record<WeaponId, THREE.Group>>>({})
+  const fangL = useRef<THREE.Group>(null!)
+  const whip = useRef<THREE.InstancedMesh>(null!)
   const clawR = useRef<THREE.Group>(null!)
   const clawL = useRef<THREE.Group>(null!)
   const spikes = useRef<THREE.Group>(null!)
@@ -52,18 +57,10 @@ export function Player() {
     return { geometry, poseA, poseB, material, depth, atk: atkClips(a) }
   }, [a])
   const liquid = useMemo(() => makeBloodLiquid(1.6), [])
-  const bladeGeo = useMemo(() => {
-    const s = new THREE.Shape()
-    s.moveTo(-0.1, 0)
-    s.quadraticCurveTo(-0.28, -0.9, -0.12, -2.1)
-    s.lineTo(0.02, -2.75)
-    s.quadraticCurveTo(0.2, -1.6, 0.13, -0.6)
-    s.lineTo(0.1, 0)
-    const g = new THREE.ExtrudeGeometry(s, { depth: 0.05, bevelEnabled: true, bevelThickness: 0.03, bevelSize: 0.03, bevelSegments: 2, curveSegments: 10 })
-    g.translate(0, 0, -0.025)
-    g.rotateY(Math.PI / 2)
-    return g
-  }, [])
+  const G = useWeaponGeos()
+  const bone = useMemo(() => new THREE.MeshStandardMaterial({ color: '#d8c8b0', roughness: 0.55, metalness: 0.05 }), [])
+  const glow = useMemo(() => new THREE.MeshBasicMaterial({ color: new THREE.Color(6, 0.4, 0.3), toneMapped: false }), [])
+  const segGeo = useMemo(() => new THREE.CylinderGeometry(1, 1, 1, 6), [])
   const tendrilGeo = useMemo(() => new THREE.IcosahedronGeometry(1, 1), [])
   const tmp = useMemo(() => ({ m: new THREE.Matrix4(), v: new THREE.Vector3(), q: new THREE.Quaternion(), s: new THREE.Vector3() }), [])
 
@@ -86,8 +83,8 @@ export function Player() {
       if (p.devourT >= 0) { ctl.play('flex', 0.6, 0.1); ctl.advance(dt, 1.6); flash = 0.35 + Math.abs(Math.sin(t * 30)) * 0.3 }
       else if (p.novaT >= 0) { ctl.play('roar', 0.9, 0.08); ctl.advance(dt, 1.8); flash = 0.6 }
       else if (p.atkActive) {
-        const def = ATTACKS[p.form][p.atkStep]
-        const c = R.atk[p.form][p.atkStep]
+        const def = WEAPONS[p.weapon].combo[p.atkStep]
+        const c = R.atk[def.anim]
         const tt = p.atkT
         const time = tt < def.hitAt
           ? c.start + (c.hit - c.start) * Math.pow(tt / def.hitAt, 0.8)
@@ -97,7 +94,7 @@ export function Player() {
         ctl.play(c.key, time, 0.07)
         ctl.time = time
         ctl.advance(dt, 0)
-        if (p.form === 'blade' && p.atkStep === 2) spinYaw = -TAU * ease(Math.min(1, tt / def.dur))
+        if (def.spin) spinYaw = -TAU * ease(Math.min(1, tt / def.dur))
       } else if (p.dashT > 0) { ctl.play('run', ctl.time, 0.06); ctl.advance(dt, 2.4) }
       else if (p.moveSpd > 0.5) { ctl.play('run', 0, 0.18); ctl.advance(dt, Math.min(1.7, Math.max(0.7, p.moveSpd / 6.5))) }
       else { ctl.play('idle', 0, 0.3); ctl.advance(dt) }
@@ -119,16 +116,29 @@ export function Player() {
     R.poseA.needsUpdate = true; R.poseB.needsUpdate = true
 
     // ── 血武器挂骨骼 ──
-    const isBlade = p.form === 'blade'
-    blade.current.visible = isBlade && !p.dead
-    clawR.current.visible = clawL.current.visible = !isBlade && !p.dead
-    if (isBlade) {
-      ctlAttach(a, ctl, 'handR', blade.current.matrix).multiply(GRIP_BLADE)
-      const k = (1 + (world.owned.claw ?? 0) * 0.05) * (p.formT > 0 ? 1 - p.formT * 3 : 1)
-      blade.current.matrix.multiply(tmp.m.makeScale(k, k, k))
-    } else {
+    const W = p.weapon
+    const alive = !p.dead
+    const grow = (1 + (world.owned.claw ?? 0) * 0.05) * (p.formT > 0 ? 1 - p.formT * 3 : 1)
+    for (const id of RIGHT_PROPS.concat('cannon')) {
+      const g = props.current[id]
+      if (!g) continue
+      g.visible = alive && W === id && !(id === 'scythe' && p.boomerangOut)
+      if (!g.visible) continue
+      ctlAttach(a, ctl, 'handR', g.matrix).multiply(id === 'cannon' ? GRIP_CLAW : GRIP_BLADE)
+      g.matrix.multiply(tmp.m.makeScale(grow, grow, grow))
+    }
+    fangL.current.visible = alive && W === 'fangs'
+    if (fangL.current.visible) ctlAttach(a, ctl, 'handL', fangL.current.matrix).multiply(GRIP_BLADE).multiply(tmp.m.makeScale(grow, grow, grow))
+    clawR.current.visible = clawL.current.visible = alive && W === 'claw'
+    if (W === 'claw') {
       ctlAttach(a, ctl, 'handR', clawR.current.matrix).multiply(GRIP_CLAW)
       ctlAttach(a, ctl, 'handL', clawL.current.matrix).multiply(GRIP_CLAW)
+    }
+    whip.current.visible = alive && W === 'whip'
+    if (whip.current.visible) {
+      ctlAttach(a, ctl, 'handR', tmp.m)
+      tmp.v.setFromMatrixPosition(tmp.m)
+      writeWhip(whip.current, tmp.v.x, tmp.v.y, tmp.v.z, p, p.atkActive ? WEAPONS.whip.combo[p.atkStep] : null, t)
     }
     spikes.current.visible = p.evolve >= 2
     if (p.evolve >= 2) {
@@ -179,9 +189,15 @@ export function Player() {
     <group ref={root}>
       <pointLight ref={light} color="#ff1a1a" intensity={8} distance={8} decay={1.6} position={[0, 3.2, 1.0]} />
       <instancedMesh ref={meshRef} args={[R.geometry, R.material, 1]} customDepthMaterial={R.depth} frustumCulled={false} castShadow receiveShadow />
-      <group ref={blade} matrixAutoUpdate={false}>
-        <mesh material={liquid} geometry={bladeGeo} castShadow />
+      {RIGHT_PROPS.concat('cannon').map((id) => (
+        <group key={id} ref={(g) => { if (g) props.current[id] = g }} matrixAutoUpdate={false} visible={false}>
+          <PropMeshes id={id} G={G} liquid={liquid} bone={bone} glow={glow} shadow />
+        </group>
+      ))}
+      <group ref={fangL} matrixAutoUpdate={false} visible={false}>
+        <PropMeshes id="fangs" G={G} liquid={liquid} bone={bone} glow={glow} shadow />
       </group>
+      <instancedMesh ref={whip} args={[segGeo, liquid, WHIP_SEGS]} frustumCulled={false} castShadow visible={false} />
       {clawSet(clawR)}
       {clawSet(clawL)}
       <group ref={spikes} matrixAutoUpdate={false}>

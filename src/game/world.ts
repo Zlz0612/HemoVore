@@ -1,8 +1,12 @@
 // 核心玩法模拟。所有实体预分配为对象池，每帧原地更新。
 import {
-  ATTACKS, DASH_CD, DEVOUR_CD, DIFFS, ENEMIES, EVOLVE, FORM_CD, NOVA_CD, SPEAR_CD, type Difficulty, MAX_BLOOD, MAX_MASS, NOVA_COST, PLAZA, AVENUE, SPEAR_COST, UPGRADES, LEVELS, saveUnlocked, type DiffDef,
-  clampWalkable, pointInObstacle, pushOutObstacles, type EnemyDef, type EnemyType, type UpgradeDef,
+  DASH_CD, DEVOUR_CD, DIFFS, ENEMIES, EVOLVE, FORM_CD, NOVA_CD, SPEAR_CD, type Difficulty, MAX_BLOOD, MAX_MASS, NOVA_COST, SPEAR_COST, UPGRADES, LEVELS, saveUnlocked, type DiffDef,
+  type EnemyDef, type EnemyType, type UpgradeDef,
 } from './config'
+import { ARENA, PYLONS, clampWalkable, isWalkable, losClear, pathClear, pointInObstacle, pushOutObstacles, randomPlazaPoint, setArena } from './arena'
+import { buildNav, flowDir, updateNav } from './nav'
+import { WEAPONS, refineMul, type AttackDef, type WeaponDef, type WeaponId } from './weapons'
+import { FIRST_CLEAR_TICKETS, cloneMeta, saveMeta } from './meta'
 import {
   addDecal, addGlow, addMist, addPool, addSlash, addSpike, addWave, burst, pools, resetFx, spray, stream, syncPool, updateFx,
 } from './fx'
@@ -19,12 +23,15 @@ export interface Enemy {
   hp: number; maxHp: number; state: EState; t: number; cd: number; cd2: number
   flash: number; walk: number; moveSpd: number; swingHit: number; dashHit: number
   strafe: number; dx: number; dz: number; burstLeft: number; burstT: number; lungeHit: boolean; orbCd: number; wave: boolean; attackAnim: number
+  bleed: number; bleedT: number; bleedAcc: number; sx: number; sz: number; los: boolean; losT: number; clear: boolean
 }
 export interface Corpse { active: boolean; type: EnemyType; x: number; y: number; z: number; vx: number; vy: number; vz: number; yaw: number; pitch: number; t: number; scale: number; landed: boolean }
 export interface Bullet { active: boolean; x: number; y: number; z: number; vx: number; vz: number; life: number; dmg: number; big: boolean }
 export interface Hazard { active: boolean; x: number; z: number; r: number; t: number; delay: number; dmg: number; color: 0 | 1 }
 export interface TLine { active: boolean; x: number; z: number; yaw: number; len: number; width: number; t: number; dur: number }
-export interface Spear { active: boolean; x: number; y: number; z: number; dx: number; dz: number; speed: number; life: number; dmg: number; hits: number[]; bossHit: boolean }
+/** 玩家投射物：0 血矛 1 血弹（血噬炮） 2 回旋血镰 */
+export interface Spear { active: boolean; kind: 0 | 1 | 2; x: number; y: number; z: number; dx: number; dz: number; speed: number; life: number; dmg: number; hits: number[]; bossHit: boolean; pierce: number; back: boolean; t: number }
+export interface Coin { active: boolean; x: number; y: number; z: number; vx: number; vy: number; vz: number; t: number; value: number; spin: number }
 interface Boom { active: boolean; x: number; z: number; r: number; dmg: number; delay: number; fire?: boolean }
 interface DangerWave { active: boolean; x: number; z: number; r: number; speed: number; maxR: number; dmg: number; hit: boolean }
 export interface DmgNum { x: number; y: number; z: number; v: number; t: number; kind: 0 | 1 | 2 | 3 } // 0 普通 1 暴击 2 玩家受伤 3 治疗
@@ -37,12 +44,12 @@ const MAX_CORPSES = 48
 const mkEnemy = (id: number): Enemy => ({
   id, active: false, type: 'thug', def: ENEMIES.thug, x: 0, z: 0, y: 0, vx: 0, vz: 0, yaw: 0, hp: 1, maxHp: 1,
   state: 'chase', t: 0, cd: 0, cd2: 0, flash: 0, walk: 0, moveSpd: 0, swingHit: -1, dashHit: -1, strafe: 1, dx: 0, dz: 0,
-  burstLeft: 0, burstT: 0, lungeHit: false, orbCd: 0, wave: true, attackAnim: 0,
+  burstLeft: 0, burstT: 0, lungeHit: false, orbCd: 0, wave: true, attackAnim: 0, bleed: 0, bleedT: 0, bleedAcc: 0, sx: 0, sz: 0, los: true, losT: 0, clear: true,
 })
 
 const mkPlayer = () => ({
   x: 0, z: 0, vx: 0, vz: 0, yaw: Math.PI, hp: 120, maxHp: 120, blood: 30, mass: 1, size: 1,
-  form: 'claw' as 'claw' | 'blade', moveSpd: 0, walk: 0,
+  weapon: 'claw' as WeaponId, slot: 0, loadout: ['claw', 'blade'] as WeaponId[], weaponMul: 1, moveSpd: 0, walk: 0, boomerangOut: false,
   atkActive: false, atkStep: 0, atkT: 0, atkHit: false, atkQueued: false, nextStep: 0, comboIdle: 0, swingId: 0,
   dashT: 0, dashCd: 0, dashDx: 0, dashDz: 0, dashId: 0, iframe: 0, hurtT: 0,
   devourT: -1, devourDur: 0, devourTarget: -1 as number, devourBoss: false,
@@ -77,7 +84,11 @@ export const world = {
   bullets: Array.from({ length: 160 }, (): Bullet => ({ active: false, x: 0, y: 0, z: 0, vx: 0, vz: 0, life: 0, dmg: 0, big: false })),
   hazards: Array.from({ length: 40 }, (): Hazard => ({ active: false, x: 0, z: 0, r: 1, t: 0, delay: 1, dmg: 0, color: 0 })),
   lines: Array.from({ length: 16 }, (): TLine => ({ active: false, x: 0, z: 0, yaw: 0, len: 1, width: 1, t: 0, dur: 1 })),
-  spears: Array.from({ length: 30 }, (): Spear => ({ active: false, x: 0, y: 0, z: 0, dx: 0, dz: 0, speed: 0, life: 0, dmg: 0, hits: [], bossHit: false })),
+  spears: Array.from({ length: 48 }, (): Spear => ({ active: false, kind: 0, x: 0, y: 0, z: 0, dx: 0, dz: 0, speed: 0, life: 0, dmg: 0, hits: [], bossHit: false, pierce: 99, back: false, t: 0 })),
+  coins: Array.from({ length: 90 }, (): Coin => ({ active: false, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, t: 0, value: 1, spin: 0 })),
+  runCoins: 0,
+  bankPending: 0,
+  mutT: 0,
   booms: Array.from({ length: 40 }, (): Boom => ({ active: false, x: 0, z: 0, r: 1, dmg: 0, delay: 0 })),
   dwaves: Array.from({ length: 12 }, (): DangerWave => ({ active: false, x: 0, z: 0, r: 0, speed: 1, maxR: 1, dmg: 0, hit: false })),
   dmgNums: Array.from({ length: 56 }, (): DmgNum => ({ x: 0, y: 0, z: 0, v: 0, t: 99, kind: 0 })),
@@ -101,6 +112,10 @@ export const world = {
   promptT: 0,
 }
 export type World = typeof world
+/** 菜单界面（标题 / 选关 / 武器库 / 抽卡）：镜头环绕场景，不显示局内元素 */
+/** 局外菜单（镜头环绕城市）。从暂停菜单打开的武器库/祭坛属于局内：画面停在战场上 */
+export const inMenu = () => world.phase === 'title' || world.phase === 'levels'
+  || ((world.phase === 'armory' || world.phase === 'gacha') && store.get().back !== 'paused')
 let WAVE_TOTAL = 0
 const P = () => world.player
 // 难度 × 关卡 的合成倍率：开局时算一次，避免热循环里分配对象
@@ -108,6 +123,8 @@ let DD: DiffDef = DIFFS.normal
 const D = () => DD
 const L = () => LEVELS[world.level]
 const WAVES_ = () => L().waves
+const W = (): WeaponDef => WEAPONS[P().weapon]
+const atkDef = (step: number): AttackDef => W().combo[step % W().combo.length]
 
 // ═══════════════════════ 工具 ═══════════════════════
 const massDmg = () => 1 + (P().size - 1) * 0.55
@@ -169,15 +186,25 @@ export function newGame(level = store.get().level) {
   world.level = Math.max(0, Math.min(LEVELS.length - 1, level))
   const base = DIFFS[world.diff], lv = L()
   DD = { ...base, hp: base.hp * lv.hp, dmg: base.dmg * lv.dmg, bullet: base.bullet * lv.bullet }
-  store.set({ level: world.level, justUnlocked: -1 })
+  store.set({ level: world.level, justUnlocked: -1, runCoins: 0, runTickets: 0 })
+  setArena(world.level)
+  buildNav()
   resetFx()
   world.player = mkPlayer()
+  {
+    const p = P(), meta = store.get().meta
+    p.x = ARENA.start[0]; p.z = ARENA.start[1]
+    p.loadout = meta.loadout.length ? [...meta.loadout] : ['claw']
+    equipSlot(0, true)
+  }
   for (const e of world.enemies) e.active = false
   for (const c of world.corpses) c.active = false
   for (const b of world.bullets) b.active = false
   for (const h of world.hazards) h.active = false
   for (const l of world.lines) l.active = false
   for (const s of world.spears) s.active = false
+  for (const c of world.coins) c.active = false
+  world.runCoins = 0; world.mutT = 6
   for (const b of world.booms) b.active = false
   for (const w of world.dwaves) w.active = false
   for (const d of world.dmgNums) d.t = 99
@@ -189,7 +216,7 @@ export function newGame(level = store.get().level) {
   world.owned = {}
   world.prompt = null
   // 开场：脚下一大滩血
-  addPool(0, 3, 30)
+  addPool(ARENA.start[0], ARENA.start[1] + 3, 30)
   audio.init()
   audio.intensity = 0
   audio.startMusic()
@@ -229,12 +256,13 @@ function startBoss() {
   const b = world.boss
   Object.assign(b, mkBoss())
   b.active = true
-  b.hp = b.maxHp = Math.round(b.maxHp * D().hp * L().bossHp)
-  b.x = 0; b.z = -18; b.y = 40; b.state = 'intro'; b.t = 0
+  b.hp = b.maxHp = Math.round(b.maxHp * D().hp * L().boss.hp)
+  b.x = ARENA.bossAt[0]; b.z = ARENA.bossAt[1]; b.y = 40; b.state = 'intro'; b.t = 0
   const p = P()
-  if (Math.hypot(p.x - b.x, p.z - b.z) < 10) b.z = p.z > 0 ? -18 : 18
+  if (Math.hypot(p.x - b.x, p.z - b.z) < 10) b.z = p.z > b.z ? b.z - 14 : b.z + 14
+  { const pos = { x: b.x, z: b.z }; pushOutObstacles(pos, b.radius); clampWalkable(pos, b.radius); b.x = pos.x; b.z = pos.z }
   audio.intensity = 2
-  banner('净化者 · 零号', 'PURIFIER-0 · 城市防卫最终兵器', 'boss')
+  banner(L().boss.name, L().boss.sub, 'boss')
 }
 
 export function chooseUpgrade(id: string) {
@@ -295,23 +323,23 @@ function spawnEnemy(type: EnemyType, wave = true, at?: { x: number; z: number })
   } else if (def.elite) {
     // 精英：从天而降
     for (let k = 0; k < 20; k++) {
-      e.x = rand(-PLAZA + 6, PLAZA - 6); e.z = rand(-PLAZA + 6, PLAZA - 6)
-      if (Math.hypot(e.x - p.x, e.z - p.z) > 12 && !pointInObstacle(e.x, e.z)) break
+      randomPlazaPoint(rand, e)
+      if (Math.hypot(e.x - p.x, e.z - p.z) > 12 && !pointInObstacle(e.x, e.z, 1)) break
     }
     e.y = 28; e.state = 'drop'
   } else {
-    // 从四条大道口跑进来，选离玩家较远的路口
-    const mouths: [number, number][] = [[0, -1], [0, 1], [-1, 0], [1, 0]]
-    let best = mouths[0], bestD = -1
+    // 从大道尽头的出怪口跑进来：随机抽 3 个口，取离玩家最远的（带随机扰动，避免总是同一个）
+    const gates = ARENA.gates
+    let best = gates[0], bestD = -1
     for (let k = 0; k < 3; k++) {
-      const m = pick(mouths)
-      const d = Math.hypot(m[0] * PLAZA - p.x, m[1] * PLAZA - p.z) + rand(0, 25)
-      if (d > bestD) { bestD = d; best = m }
+      const g = pick(gates)
+      const d = Math.hypot(g.x - p.x, g.z - p.z) + rand(0, 25)
+      if (d > bestD) { bestD = d; best = g }
     }
-    const depth = PLAZA + rand(2, 12)
-    const lat = rand(-AVENUE + 1, AVENUE - 1)
-    e.x = best[0] !== 0 ? best[0] * depth : lat
-    e.z = best[1] !== 0 ? best[1] * depth : lat
+    const depth = rand(1.5, 11)
+    const lat = rand(-best.half + 1, best.half - 1)
+    e.x = best.x + best.dx * depth + best.dz * lat
+    e.z = best.z + best.dz * depth + best.dx * lat
   }
   e.yaw = Math.atan2(p.x - e.x, p.z - e.z)
   return e
@@ -324,17 +352,19 @@ function aliveWaveEnemies() {
 }
 
 // ═══════════════════════ 伤害 ═══════════════════════
-interface HitOpts { knock: number; kx: number; kz: number; crit?: boolean; heavy?: boolean; noNum?: boolean; source?: 'melee' | 'spear' | 'nova' | 'orb' | 'boom' | 'dash' | 'thorn' }
+interface HitOpts { knock: number; kx: number; kz: number; crit?: boolean; heavy?: boolean; noNum?: boolean; noStagger?: boolean; source?: 'melee' | 'spear' | 'nova' | 'orb' | 'boom' | 'dash' | 'thorn' | 'line' | 'bolt' | 'bleed' }
 
 export function damageEnemy(e: Enemy, dmg: number, o: HitOpts) {
   if (!e.active || e.state === 'grabbed' || e.state === 'drop') return false
   const p = P()
-  let d = dmg * e.def.armor
+  const weaponHit = o.source === 'melee' || o.source === 'line' || o.source === 'bolt'
+  let d = dmg * (weaponHit && W().pierceArmor ? 1 : e.def.armor)
   if (e.state === 'stun') d *= 1.5
   e.hp -= d
   e.flash = 0.12
   world.stats.damage += d
-  if (p.lifesteal > 0) p.hp = Math.min(p.maxHp, p.hp + d * p.lifesteal * D().heal)
+  const ls = p.lifesteal + (weaponHit ? W().lifesteal : 0)
+  if (ls > 0) p.hp = Math.min(p.maxHp, p.hp + d * ls * D().heal)
   const s = e.def.scale
   const hy = 1.15 * s
   // 血液喷溅：沿击退方向
@@ -346,7 +376,8 @@ export function damageEnemy(e: Enemy, dmg: number, o: HitOpts) {
   const kr = 1 - e.def.knockRes
   e.vx += o.kx * o.knock * kr
   e.vz += o.kz * o.knock * kr
-  if (!e.def.elite && e.state !== 'stun') { e.state = 'stagger'; e.t = o.heavy ? 0.45 : 0.25 }
+  if (o.noStagger) { /* 流血等持续伤害不打断 */ }
+  else if (!e.def.elite && e.state !== 'stun') { e.state = 'stagger'; e.t = o.heavy ? 0.45 : 0.25 }
   else if (e.def.elite && o.heavy && e.state === 'windup' && Math.random() < 0.4) { e.state = 'stagger'; e.t = 0.3 }
   if (e.hp <= 0) killEnemy(e, o.kx, o.kz, o.knock, false)
   return true
@@ -383,6 +414,9 @@ function killEnemy(e: Enemy, kx: number, kz: number, force: number, devoured: bo
     if (b) Object.assign(b, { active: true, x: e.x, z: e.z, r: 3.8, dmg: 45, delay: 0.12, fire: true })
   }
   if (e.def.elite) { slow(0.35, 0.25); shake(0.5) }
+  // 金币：杂兵 70% 掉 1 枚，精英 5 枚
+  if (e.def.elite) dropCoins(e.x, e.z, 5, 3)
+  else if (Math.random() < 0.7) dropCoins(e.x, e.z, 1, Math.random() < 0.3 ? 2 : 1)
   // 波次最后一个敌人：慢动作
   if (!world.bossWave && world.killsLeft <= 0 && world.queue.length === 0) { slow(1.0, 0.2); shake(0.4) }
 }
@@ -432,7 +466,8 @@ function damageBoss(dmg: number, crit = false, heavy = false) {
   b.hp -= d; b.flash = 0.1
   world.stats.damage += d
   const p = P()
-  if (p.lifesteal > 0) p.hp = Math.min(p.maxHp, p.hp + d * p.lifesteal)
+  const ls = p.lifesteal + W().lifesteal
+  if (ls > 0) p.hp = Math.min(p.maxHp, p.hp + d * ls)
   dmgNum(b.x, 2.6 * b.scale * 0.6, b.z, d, crit ? 1 : 0)
   const dx = b.x - p.x, dz = b.z - p.z, dd = Math.hypot(dx, dz) || 1
   spray(b.x - (dx / dd) * b.radius, 1.6 * b.scale * 0.55, b.z - (dz / dd) * b.radius, dx / dd, 0.4, dz / dd, Math.min(22, 6 + Math.floor(d * 0.25)), 7, 0.6)
@@ -441,7 +476,7 @@ function damageBoss(dmg: number, crit = false, heavy = false) {
     if (b.poise >= b.poiseMax) {
       b.poise = 0; b.state = 'stun'; b.t = 0
       clearBossAttacks()
-      banner('破防！', '净化者失衡——全力输出', 'clear')
+      banner('破防！', '首领失衡——全力输出', 'clear')
       slow(0.5, 0.25); shake(0.7); audio.explosion(true)
       addGlow(b.x, 3, b.z, 40, 12, 3, 2, 0.6, 0.35, 0.8, 10)
     }
@@ -449,7 +484,7 @@ function damageBoss(dmg: number, crit = false, heavy = false) {
   if (b.phase === 1 && b.hp < b.maxHp * 0.5) {
     b.phase = 2; b.state = 'rage'; b.t = 0
     clearBossAttacks()
-    banner('净化者 · 狂暴', '它开始不惜一切代价', 'boss')
+    banner(`${L().boss.name.split(' · ')[0]} · 狂暴`, '它开始不惜一切代价', 'boss')
     audio.roar(0.8)
   }
   if (b.hp <= 1) {
@@ -468,89 +503,235 @@ function clearBossAttacks() {
   world.boss.missileLeft = 0
 }
 
-function crit() { return Math.random() < 0.12 }
+function crit(extra = 0) { return Math.random() < 0.12 + extra }
 
 // ═══════════════════════ 玩家 ═══════════════════════
+/** 切换到出战槽位 i 的武器 */
+function equipSlot(i: number, silent = false) {
+  const p = P()
+  const id = p.loadout[i]
+  if (!id) return
+  p.slot = i; p.weapon = id
+  p.weaponMul = refineMul(store.get().meta.weapons[id] ?? 1)
+  p.atkActive = false; p.nextStep = 0
+  if (silent) return
+  p.formT = 0.25
+  burst(p.x + Math.sin(p.yaw) * 0.6, 1.2 * p.size, p.z + Math.cos(p.yaw) * 0.6, 24, 5)
+  audio.squelch(false)
+  flashPrompt(`${WEAPONS[id].name} · ${WEAPONS[id].style}`, 1)
+}
+
+/** 局内从武器库/祭坛返回：按新的出战配置换装，当前武器还在就保持手上这把 */
+export function syncLoadout() {
+  const p = P(), lo = store.get().meta.loadout
+  const cur = p.weapon
+  p.loadout = lo.length ? [...lo] : ['claw']
+  const i = p.loadout.indexOf(cur)
+  equipSlot(i >= 0 ? i : 0, i >= 0)
+  store.set({ weapon: p.weapon, loadout: [...p.loadout] })
+}
+
 function startAttack(step: number) {
   const p = P()
   p.atkActive = true; p.atkStep = step; p.atkT = 0; p.atkHit = false; p.atkQueued = false
   p.swingId++
-  const def = ATTACKS[p.form][step]
-  const R = def.range * rangeMul()
+  const def = atkDef(step)
+  const wd = W()
   const aimYaw = Math.atan2(world.aimX - p.x, world.aimZ - p.z)
   p.atkYaw = aimYaw
-  // 吸附：鼠标方向 ±55° 内、1.9 倍攻击距离内的目标 → 转向并突进到贴脸
-  const t = assistTarget(aimYaw, R * 1.9 + 1.5, 0.95)
+  if (def.shots) {
+    // 远程：轻度辅助瞄准，不突进
+    const t = assistTarget(aimYaw, 28, 0.16)
+    if (t) { p.atkYaw = Math.atan2(t.x - p.x, t.z - p.z); p.yaw = p.atkYaw }
+    return
+  }
+  const R = def.range * rangeMul()
+  // 吸附：鼠标方向 ±55° 内、1.9 倍攻击距离内的目标 → 转向并突进到贴脸（长兵器只转向）
+  const t = assistTarget(aimYaw, wd.assist ? R * 1.9 + 1.5 : R + 1, wd.assist ? 0.95 : 0.45)
   if (t) {
     const ty = Math.atan2(t.x - p.x, t.z - p.z)
     p.atkYaw = ty; p.yaw = ty
     const gap = t.d - R * 0.55
-    if (gap > 0) {
+    if (wd.assist && !def.blink && gap > 0) {
       const v = Math.min(gap * 9.5, 46)
       p.vx += Math.sin(ty) * v; p.vz += Math.cos(ty) * v
     }
   }
 }
 
-function meleeHit() {
-  const p = P()
-  const def = ATTACKS[p.form][p.atkStep]
-  const R = def.range * rangeMul()
-  const full = def.arc >= TAU - 0.01
-  const fx = Math.sin(p.yaw), fz = Math.cos(p.yaw)
-  let hits = 0, kills = 0
-  const base = def.dmg * p.dmgMul * massDmg()
+/** 命中附加效果：拉拽 / 流血 / 眩晕 */
+function onWeaponHit(e: Enemy, def: AttackDef, kx: number, kz: number) {
+  if (!e.active) return
+  if (def.pull) {
+    const k = e.def.elite ? 0.45 * (1 - e.def.knockRes * 0.5) : 1
+    e.vx = -kx * def.pull * k; e.vz = -kz * def.pull * k
+  }
+  if (def.bleed) { e.bleed = Math.min(40, e.bleed + def.bleed); e.bleedT = 3 }
+  if (def.stun && e.state !== 'drop' && e.state !== 'grabbed') {
+    e.state = 'stun'; e.t = def.stun * (e.def.elite ? 0.75 : 1); e.attackAnim = 0; e.burstLeft = 0
+  }
+}
+
+/** 前方地刺线：沿 yaw 方向长 len、半宽 w 的矩形内全部受击 */
+function lineStrike(x: number, z: number, yaw: number, len: number, w: number, dmg: number) {
+  const fx = Math.sin(yaw), fz = Math.cos(yaw)
+  const ex = x + fx * len, ez = z + fz * len
+  for (let d = 1; d < len; d += 1.1) {
+    const sx = x + fx * d + rand(-0.4, 0.4) * w, sz = z + fz * d + rand(-0.4, 0.4) * w
+    if (!isWalkable(sx, sz)) break
+    addSpike(sx, sz, rand(1.3, 2.4) * Math.sqrt(P().size), d * 0.022, 0.55)
+  }
   for (const e of world.enemies) {
-    if (!e.active || e.swingHit === p.swingId) continue
-    const dx = e.x - p.x, dz = e.z - p.z
-    const d = Math.hypot(dx, dz)
-    if (d > R + e.def.radius * e.def.scale * 0.8) continue
-    if (!full && Math.abs(angleDiff(p.yaw, Math.atan2(dx, dz))) > def.arc / 2 && d > e.def.radius + pRadius()) continue
-    e.swingHit = p.swingId
-    const c = crit()
-    const kx = d > 0.01 ? dx / d : fx, kz = d > 0.01 ? dz / d : fz
-    if (damageEnemy(e, base * rand(0.9, 1.1) * (c ? 1.8 : 1), { knock: def.knock, kx, kz, crit: c, heavy: def.heavy, source: 'melee' })) { hits++; if (!e.active) kills++ }
+    if (!e.active) continue
+    if (distToSegment(e.x, e.z, x, z, ex, ez) < w + e.def.radius) damageEnemy(e, dmg * rand(0.9, 1.1), { knock: 6, kx: fx, kz: fz, source: 'line' })
   }
   const b = world.boss
-  if (b.active && b.swingHit !== p.swingId) {
-    const dx = b.x - p.x, dz = b.z - p.z, d = Math.hypot(dx, dz)
-    if (d < R + b.radius && (full || Math.abs(angleDiff(p.yaw, Math.atan2(dx, dz))) < def.arc / 2 + 0.4)) {
-      b.swingHit = p.swingId
-      const c = crit()
-      if (damageBoss(base * rand(0.9, 1.1) * (c ? 1.8 : 1), c, def.heavy)) hits++
+  if (b.active && distToSegment(b.x, b.z, x, z, ex, ez) < w + b.radius) damageBoss(dmg)
+  audio.squelch(true)
+}
+
+/** 突进斩：沿朝向瞬移一段距离，路径上的敌人全部受击 */
+function blinkStrike(def: AttackDef, dmg: number) {
+  const p = P()
+  const fx = Math.sin(p.yaw), fz = Math.cos(p.yaw)
+  const x0 = p.x, z0 = p.z
+  const maxD = (def.blink ?? 40) * 0.14
+  let d = 0
+  const pos = { x: p.x, z: p.z }
+  while (d < maxD) {
+    pos.x = x0 + fx * (d + 0.5); pos.z = z0 + fz * (d + 0.5)
+    if (!isWalkable(pos.x, pos.z, pRadius()) || pointInObstacle(pos.x, pos.z, pRadius())) break
+    d += 0.5
+  }
+  const x1 = x0 + fx * d, z1 = z0 + fz * d
+  for (let k = 0; k <= d; k += 0.8) addMist(x0 + fx * k, 1 * p.size, z0 + fz * k, 1, 0.4, 1.2 * p.size, 0.45)
+  p.x = x1; p.z = z1
+  p.iframe = Math.max(p.iframe, 0.25)
+  p.vx += fx * 8; p.vz += fz * 8
+  let hits = 0
+  for (const e of world.enemies) {
+    if (!e.active || e.swingHit === p.swingId) continue
+    if (distToSegment(e.x, e.z, x0, z0, x1, z1) < 1.4 + e.def.radius) {
+      e.swingHit = p.swingId
+      const c = crit(W().crit)
+      if (damageEnemy(e, dmg * (c ? 1.8 : 1), { knock: def.knock, kx: -fz, kz: fx, crit: c, heavy: true, source: 'melee' })) { hits++; onWeaponHit(e, def, -fz, fx) }
     }
   }
-  // 挥砍可以斩断子弹
-  for (const bl of world.bullets) {
-    if (!bl.active) continue
-    const dx = bl.x - p.x, dz = bl.z - p.z, d = Math.hypot(dx, dz)
-    if (d < R + 0.5 && (full || Math.abs(angleDiff(p.yaw, Math.atan2(dx, dz))) < def.arc / 2)) {
-      bl.active = false
-      addGlow(bl.x, bl.y, bl.z, 6, 6, 3, 2, 0.5, 0.15, 0.3, 8)
+  const b = world.boss
+  if (b.active && distToSegment(b.x, b.z, x0, z0, x1, z1) < 1.4 + b.radius) { b.swingHit = p.swingId; damageBoss(dmg, false, true) }
+  addSlash((x0 + x1) / 2, 1.1 * p.size, (z0 + z1) / 2, p.yaw, 0.4, Math.max(2, d * 0.6), 0.22, 1, 0.3, 3.4, 0.1, 0.1)
+  audio.dash()
+  if (hits) { stop(0.06); shake(0.25) }
+}
+
+function fireShots(def: AttackDef, dmg: number) {
+  const p = P()
+  const sh = def.shots!
+  for (let k = 0; k < sh.n; k++) {
+    const a = p.yaw + (sh.n === 1 ? rand(-0.025, 0.025) : (k / (sh.n - 1) - 0.5) * sh.spread + rand(-0.04, 0.04))
+    const s = world.spears.find((x) => !x.active)
+    if (!s) break
+    Object.assign(s, {
+      active: true, kind: 1, x: p.x + Math.sin(a) * 0.9 * p.size, y: 1.3 * p.size, z: p.z + Math.cos(a) * 0.9 * p.size,
+      dx: Math.sin(a), dz: Math.cos(a), speed: sh.speed * rand(0.92, 1.05), life: sh.life, dmg, bossHit: false, pierce: sh.pierce, back: false, t: 0,
+    })
+    s.hits.length = 0
+  }
+  const fx = Math.sin(p.yaw), fz = Math.cos(p.yaw)
+  addGlow(p.x + fx * 1.2 * p.size, 1.3 * p.size, p.z + fz * 1.2 * p.size, sh.n > 1 ? 14 : 5, sh.n > 1 ? 7 : 4, 3.2, 0.25, 0.2, 0.22, 0.18)
+  spray(p.x + fx * p.size, 1.3 * p.size, p.z + fz * p.size, fx, 0.15, fz, sh.n > 1 ? 16 : 5, 9, 0.25)
+  if (def.lunge < 0) { p.vx += fx * def.lunge; p.vz += fz * def.lunge }
+  kick(-fx, -fz, sh.n > 1 ? 0.6 : 0.18)
+  shake(sh.n > 1 ? 0.25 : 0.05)
+  audio.gun(sh.n > 1 ? 0.5 : 0.3)
+  if (sh.n > 1) audio.squelch(true)
+}
+
+function attackHit() {
+  const p = P()
+  const wd = W()
+  const def = atkDef(p.atkStep)
+  const mul = p.dmgMul * massDmg() * p.weaponMul
+  const fx = Math.sin(p.yaw), fz = Math.cos(p.yaw)
+  if (def.shots) { fireShots(def, def.dmg * mul); return }
+  if (def.blink) { blinkStrike(def, def.dmg * mul) }
+  const R = def.range * rangeMul()
+  const full = def.arc >= TAU - 0.01
+  let hits = 0, kills = 0
+  const base = def.dmg * mul
+  if (!def.blink) {
+    for (const e of world.enemies) {
+      if (!e.active || e.swingHit === p.swingId) continue
+      const dx = e.x - p.x, dz = e.z - p.z
+      const d = Math.hypot(dx, dz)
+      if (d > R + e.def.radius * e.def.scale * 0.8) continue
+      if (!full && Math.abs(angleDiff(p.yaw, Math.atan2(dx, dz))) > def.arc / 2 && d > e.def.radius + pRadius()) continue
+      e.swingHit = p.swingId
+      const c = crit(wd.crit)
+      const kx = d > 0.01 ? dx / d : fx, kz = d > 0.01 ? dz / d : fz
+      if (damageEnemy(e, base * rand(0.9, 1.1) * (c ? 1.8 : 1), { knock: def.knock, kx, kz, crit: c, heavy: def.heavy, source: 'melee' })) {
+        hits++
+        if (!e.active) kills++
+        else onWeaponHit(e, def, kx, kz)
+      }
+    }
+    const b = world.boss
+    if (b.active && b.swingHit !== p.swingId) {
+      const dx = b.x - p.x, dz = b.z - p.z, d = Math.hypot(dx, dz)
+      if (d < R + b.radius && (full || Math.abs(angleDiff(p.yaw, Math.atan2(dx, dz))) < def.arc / 2 + 0.4)) {
+        b.swingHit = p.swingId
+        const c = crit(wd.crit)
+        if (damageBoss(base * rand(0.9, 1.1) * (c ? 1.8 : 1), c, def.heavy)) hits++
+      }
+    }
+    // 挥砍可以斩断子弹
+    if (wd.cutBullets) {
+      for (const bl of world.bullets) {
+        if (!bl.active) continue
+        const dx = bl.x - p.x, dz = bl.z - p.z, d = Math.hypot(dx, dz)
+        if (d < R + 0.5 && (full || Math.abs(angleDiff(p.yaw, Math.atan2(dx, dz))) < def.arc / 2)) {
+          bl.active = false
+          addGlow(bl.x, bl.y, bl.z, 6, 6, 3, 2, 0.5, 0.15, 0.3, 8)
+        }
+      }
+    }
+  }
+  if (def.line) lineStrike(p.x, p.z, p.yaw, def.line.len * rangeMul(), def.line.w, def.dmg * def.line.mul * mul)
+  if (def.boomerang && !p.boomerangOut) {
+    const s = world.spears.find((x) => !x.active)
+    if (s) {
+      Object.assign(s, { active: true, kind: 2, x: p.x + fx, y: 1.2 * p.size, z: p.z + fz, dx: fx, dz: fz, speed: 27, life: 0.55, dmg: base, bossHit: false, pierce: 99, back: false, t: 0 })
+      s.hits.length = 0
+      p.boomerangOut = true
     }
   }
   // 视觉
   const sy = 1.05 * p.size
+  const [cr, cg, cb] = wd.color
   if (full) {
-    addSlash(p.x, sy * 0.6, p.z, p.yaw, TAU, R, 0.28, def.swing >= 0 ? 1 : -1, p.form === 'blade' ? 0.55 : 0.4)
-    if (p.form === 'claw') {
+    addSlash(p.x, sy * 0.6, p.z, p.yaw, TAU, R, 0.28, def.swing >= 0 ? 1 : -1, wd.slashW, cr, cg, cb)
+    if (def.anim === 'slam') {
       addWave(p.x, p.z, R * 1.1, 0.35, 2.5, 0.12, 0.1, 1)
-      for (let k = 0; k < 8; k++) { const a = (k / 8) * TAU + rand(-0.2, 0.2); addSpike(p.x + Math.cos(a) * R * 0.55, p.z + Math.sin(a) * R * 0.55, 1.2 * p.size, 0.02, 0.45) }
+      const n = wd.id === 'maul' ? 16 : 8
+      for (let k = 0; k < n; k++) { const a = (k / n) * TAU + rand(-0.2, 0.2); addSpike(p.x + Math.cos(a) * R * 0.55, p.z + Math.sin(a) * R * 0.55, 1.2 * p.size * (wd.id === 'maul' ? 1.5 : 1), 0.02, 0.45) }
       burst(p.x, 0.2, p.z, 10, 6)
+      if (wd.id === 'maul') { addMist(p.x, 0.4, p.z, 10, 4, 1.6); addGlow(p.x, 0.3, p.z, 24, 9, 2.8, 0.8, 0.2, 0.3, 0.5, 10) }
     }
-  } else {
-    addSlash(p.x, sy, p.z, p.yaw, def.arc, R, p.form === 'blade' ? 0.22 : 0.16, def.swing, p.form === 'blade' ? 0.5 : 0.35, 3.2, 0.06, 0.08, def.swing * 0.25)
+  } else if (!def.blink) {
+    const thrust = def.anim === 'thrust'
+    addSlash(p.x, sy, p.z, p.yaw, thrust ? Math.max(0.25, def.arc) : def.arc, R, thrust ? 0.16 : wd.slashW > 0.45 ? 0.22 : 0.16, def.swing || 1, thrust ? 0.9 : wd.slashW, cr, cg, cb, (def.swing || 0) * 0.25)
   }
-  audio.slash(!!def.heavy, p.form === 'blade')
+  const heavyHit = !!def.heavy || wd.id === 'maul'
+  audio.slash(heavyHit, wd.bladeSfx)
   if (hits > 0) {
-    audio.hit(!!def.heavy)
-    stop((def.heavy ? 0.085 : 0.05) + Math.min(kills, 4) * 0.018)
-    shake(def.heavy ? 0.32 : 0.1 + Math.min(hits, 5) * 0.025)
-    kick(fx, fz, def.heavy ? 0.9 : 0.45 + Math.min(hits, 4) * 0.08)
+    audio.hit(heavyHit)
+    stop((heavyHit ? 0.085 : 0.05) + Math.min(kills, 4) * 0.018 + (wd.id === 'maul' ? 0.03 : 0))
+    shake(heavyHit ? 0.32 + (wd.id === 'maul' ? 0.2 : 0) : 0.1 + Math.min(hits, 5) * 0.025)
+    kick(fx, fz, heavyHit ? 0.9 : 0.45 + Math.min(hits, 4) * 0.08)
     if (kills > 0) world.zoomPunch = Math.min(0.5, world.zoomPunch + 0.08 * kills)
   }
   // 小幅前冲（打空时也有前压感）
-  p.vx += fx * def.lunge * 0.6; p.vz += fz * def.lunge * 0.6
+  if (def.lunge > 0) { p.vx += fx * def.lunge * 0.6; p.vz += fz * def.lunge * 0.6 }
 }
 
 function throwSpear() {
@@ -570,8 +751,8 @@ function throwSpear() {
     const s = world.spears.find((x) => !x.active)
     if (!s) break
     Object.assign(s, {
-      active: true, x: p.x + Math.sin(a) * 0.8, y: 1.25 * p.size, z: p.z + Math.cos(a) * 0.8, dx: Math.sin(a), dz: Math.cos(a),
-      speed: 42, life: 0.55 + 0.12 * p.size, dmg: 26 * p.dmgMul * p.spearMul * massDmg(), bossHit: false,
+      active: true, kind: 0, x: p.x + Math.sin(a) * 0.8, y: 1.25 * p.size, z: p.z + Math.cos(a) * 0.8, dx: Math.sin(a), dz: Math.cos(a),
+      speed: 42, life: 0.55 + 0.12 * p.size, dmg: 26 * p.dmgMul * p.spearMul * massDmg(), bossHit: false, pierce: 99, back: false, t: 0,
     })
     s.hits.length = 0
   }
@@ -666,14 +847,10 @@ function updatePlayer(dt: number) {
   p.yaw = dampAngle(p.yaw, p.atkActive ? p.atkYaw : aimYaw, p.atkActive ? 40 : 20, dt)
   p.inputLock -= dt
 
-  // 形态切换
-  if (hit('Tab', 'Digit1', 'Digit2', 'Wheel') && p.formT <= -FORM_CD + 0.25) {
-    const want = hit('Digit1') ? 'claw' : hit('Digit2') ? 'blade' : p.form === 'claw' ? 'blade' : 'claw'
-    if (want !== p.form) {
-      p.form = want; p.formT = 0.25; p.atkActive = false; p.nextStep = 0
-      burst(p.x + Math.sin(p.yaw) * 0.6, 1.2 * p.size, p.z + Math.cos(p.yaw) * 0.6, 24, 5)
-      audio.squelch(false)
-    }
+  // 武器切换：1/2/3 直选，Tab / 滚轮轮换
+  if (hit('Tab', 'Digit1', 'Digit2', 'Digit3', 'Wheel') && p.formT <= -FORM_CD + 0.25 && p.loadout.length > 1) {
+    const want = hit('Digit1') ? 0 : hit('Digit2') ? 1 : hit('Digit3') ? 2 : (p.slot + 1) % p.loadout.length
+    if (want !== p.slot && want < p.loadout.length) equipSlot(want)
   }
 
   // 冲刺
@@ -712,16 +889,15 @@ function updatePlayer(dt: number) {
   // 血矛
   if ((input.rmbPressed || input.rmb) && p.novaT < 0 && p.stunT <= 0) throwSpear()
 
-  // 近战
-  const atkDefs = ATTACKS[p.form]
+  // 武器攻击
   if (p.atkActive) {
-    const def = atkDefs[p.atkStep]
+    const def = atkDef(p.atkStep)
     p.atkT += dt * p.atkSpeed
-    if (!p.atkHit && p.atkT >= def.hitAt) { p.atkHit = true; meleeHit() }
+    if (!p.atkHit && p.atkT >= def.hitAt) { p.atkHit = true; attackHit() }
     if (input.lmbPressed && p.atkT > def.dur * 0.1) p.atkQueued = true
     if (p.atkT >= def.dur) {
       p.atkActive = false
-      p.nextStep = (p.atkStep + 1) % 3
+      p.nextStep = (p.atkStep + 1) % W().combo.length
       p.comboIdle = 0
       if (p.atkQueued || input.lmb) startAttack(p.nextStep)
     }
@@ -733,7 +909,7 @@ function updatePlayer(dt: number) {
 
   // 移动
   const baseSpd = clamp(9.2 * (1 - (p.size - 1) * 0.1), 7, 10)
-  let spd = baseSpd * (p.atkActive ? 0.5 : 1) * (p.stunT > 0 ? 0.3 : 1) * (p.novaT >= 0 ? 0 : 1)
+  let spd = baseSpd * (p.atkActive ? W().moveMul : 1) * (p.stunT > 0 ? 0.3 : 1) * (p.novaT >= 0 ? 0 : 1)
   let vx = mx * spd, vz = mz * spd
   if (p.dashT > 0) {
     p.dashT -= dt
@@ -879,6 +1055,16 @@ function updateDevour(dt: number) {
       world.zoomPunch = 1
       world.stats.devours++
       world.victoryT = 0
+      // 通关奖励：金币 + 首通赠送抽卡次数
+      dropCoins(b.x, b.z, 25, 4)
+      let tickets = 0
+      const meta = store.get().meta
+      if (!meta.cleared.includes(world.level)) {
+        tickets = FIRST_CLEAR_TICKETS[world.level] ?? 2
+        const m = cloneMeta(meta); m.cleared.push(world.level); saveMeta(m); store.set({ meta: m })
+      }
+      bankCoins(tickets)
+      store.set({ runTickets: tickets })
       // 通关：解锁下一关
       const un = store.get().unlocked
       if (world.level + 1 < LEVELS.length && world.level + 1 > un) {
@@ -949,6 +1135,20 @@ function addLine(x: number, z: number, yaw: number, len: number, width: number, 
   Object.assign(l, { active: true, x, z, yaw, len, width, t: 0, dur })
 }
 
+const _f = { x: 0, z: 0 }
+let bossClear = true, bossLosT = 0
+const _st = { x: 0, z: 0 }
+/** 追击方向：看得见玩家就直冲，被楼栋挡住就沿流场绕路；结果做平滑避免抖动 */
+function steer(e: Enemy, nx: number, nz: number, dist: number, dt: number) {
+  let tx = nx, tz = nz
+  if (!e.clear && dist > 4 && flowDir(e.x, e.z, _f)) { tx = _f.x; tz = _f.z }
+  const k = Math.min(1, dt * 9)
+  e.sx += (tx - e.sx) * k; e.sz += (tz - e.sz) * k
+  const l = Math.hypot(e.sx, e.sz) || 1
+  _st.x = e.sx / l; _st.z = e.sz / l
+  return _st
+}
+
 function updateEnemies(dt: number) {
   const p = P()
   const pr = pRadius()
@@ -963,6 +1163,23 @@ function updateEnemies(dt: number) {
     const toYaw = Math.atan2(dx, dz)
     let mvx = 0, mvz = 0, spd = 0
     e.t -= dt
+    // 视线（每 0.2s 刷新一次）
+    e.losT -= dt
+    if (e.losT <= 0) { e.losT = 0.2 + Math.random() * 0.05; e.los = losClear(e.x, e.z, p.x, p.z)
+      // 有视线时再查低矮障碍：被车辆/集装箱挡住也走流场，免得顶着障碍卡住
+      e.clear = e.los && pathClear(e.x, e.z, p.x, p.z, 0.4 * def.scale)
+    }
+    // 流血
+    if (e.bleed > 0 && e.state !== 'drop' && e.state !== 'grabbed') {
+      e.bleedT -= dt; e.bleedAcc += dt
+      if (e.bleedAcc >= 0.5) {
+        e.bleedAcc -= 0.5
+        spray(e.x, 1.1 * def.scale, e.z, rand(-1, 1), 0.2, rand(-1, 1), 3, 2.5, 0.6)
+        damageEnemy(e, e.bleed * 0.5 * p.dmgMul * p.weaponMul, { knock: 0, kx: 0, kz: 0, noStagger: true, source: 'bleed' })
+        if (!e.active) continue
+      }
+      if (e.bleedT <= 0) e.bleed = 0
+    }
 
     switch (e.state) {
       case 'drop': {
@@ -1035,7 +1252,7 @@ function updateEnemies(dt: number) {
         e.yaw = dampAngle(e.yaw, toYaw, 7, dt)
         spd = def.speed
         if (e.type === 'thug') {
-          mvx = nx; mvz = nz
+          const sv = steer(e, nx, nz, dist, dt); mvx = sv.x; mvz = sv.z
           if (dist < 1.45 + pr && e.cd <= 0) { e.state = 'windup'; e.t = 0.38 }
           else if (dist > 3 + pr && dist < 6 + pr && e.cd <= 0 && Math.random() < dt * 0.9) {
             // 扑击：地面红线提示，0.45s 后高速前扑
@@ -1043,30 +1260,30 @@ function updateEnemies(dt: number) {
             addLine(e.x, e.z, toYaw, 5.5, 0.45, 0.45)
           }
         } else if (e.type === 'bomber') {
-          mvx = nx; mvz = nz
+          const sv = steer(e, nx, nz, dist, dt); mvx = sv.x; mvz = sv.z
           if (dist < 2.4 + pr) {
             e.state = 'fuse'; e.t = 0.8
             addHazard(e.x, e.z, 3.6, 0.8, 0, 1)
             audio.ui()
           }
         } else if (e.type === 'gunner') {
-          if (dist > 14) { mvx = nx; mvz = nz }
+          if (dist > 14 || !e.los) { const sv = steer(e, nx, nz, dist, dt); mvx = sv.x; mvz = sv.z }
           else if (dist < 8) { mvx = -nx; mvz = -nz; spd *= 0.9 }
           else { mvx = -nz * e.strafe; mvz = nx * e.strafe; spd *= 0.55 }
           if (Math.random() < dt * 0.4) e.strafe *= -1
-          if (e.cd <= 0 && dist < 22) { e.state = 'windup'; e.t = 0.5; addLine(e.x, e.z, toYaw, Math.min(dist, 22), 0.12, 0.5) }
+          if (e.cd <= 0 && dist < 22 && e.los) { e.state = 'windup'; e.t = 0.5; addLine(e.x, e.z, toYaw, Math.min(dist, 22), 0.12, 0.5) }
         } else if (e.type === 'brute') {
-          mvx = nx; mvz = nz
+          const sv = steer(e, nx, nz, dist, dt); mvx = sv.x; mvz = sv.z
           if (dist < 3.4 + pr && e.cd <= 0) {
             e.state = 'windup'; e.t = 0.75
             addHazard(e.x, e.z, 4.0, 0.75, 0, 1)
-          } else if (dist < 17 && dist > 5 && e.cd2 <= 0) {
+          } else if (dist < 17 && dist > 5 && e.cd2 <= 0 && e.los) {
             e.state = 'chargeWind'; e.t = 0.9; e.cd2 = rand(5, 7)
             e.dx = nx; e.dz = nz; e.yaw = toYaw
             addLine(e.x, e.z, toYaw, 20, def.radius * def.scale * 1.1, 0.9)
           }
         } else if (e.type === 'hunter') {
-          if (dist > 11) { mvx = nx; mvz = nz }
+          if (dist > 11 || !e.los) { const sv = steer(e, nx, nz, dist, dt); mvx = sv.x; mvz = sv.z }
           else if (dist < 6.5) { mvx = -nx; mvz = -nz }
           else { mvx = -nz * e.strafe; mvz = nx * e.strafe; spd *= 0.7 }
           if (Math.random() < dt * 0.6) e.strafe *= -1
@@ -1079,7 +1296,7 @@ function updateEnemies(dt: number) {
             e.cd2 = rand(4, 5.5)
             addHazard(p.x + p.vx * 0.3, p.z + p.vz * 0.3, 3.2, 1.15, def.dmg * 2)
             e.attackAnim = 1
-          } else if (e.cd <= 0 && dist < 18) {
+          } else if (e.cd <= 0 && dist < 18 && e.los) {
             e.state = 'windup'; e.t = 0.35; addLine(e.x, e.z, toYaw, Math.min(dist, 18), 0.1, 0.35)
           }
         }
@@ -1197,7 +1414,7 @@ function updateBoss(dt: number) {
   const dx = p.x - b.x, dz = p.z - b.z
   const dist = Math.hypot(dx, dz) || 0.001
   const toYaw = Math.atan2(dx, dz)
-  const rage = b.phase === 2 ? 1.3 : 1
+  const rage = b.phase === 2 ? L().boss.rage : 1
   b.moveSpd = 0
   b.attackAnim = Math.max(0, b.attackAnim - dt * 2)
 
@@ -1221,17 +1438,23 @@ function updateBoss(dt: number) {
     case 'chase': {
       b.yaw = dampAngle(b.yaw, toYaw, 3, dt)
       b.cd -= dt * rage
+      bossLosT -= dt
+      if (bossLosT <= 0) { bossLosT = 0.2; bossClear = pathClear(b.x, b.z, p.x, p.z, b.radius * 0.6) }
       if (dist > 5) {
-        const sp = 3.6 * rage
-        b.x += (dx / dist) * sp * dt; b.z += (dz / dist) * sp * dt
+        const sp = 3.6 * rage * (bossClear ? 1 : 1.25)
+        let mx = dx / dist, mz = dz / dist
+        if (!bossClear && flowDir(b.x, b.z, _f)) { mx = _f.x; mz = _f.z }
+        b.x += mx * sp * dt; b.z += mz * sp * dt
         b.moveSpd = sp
       }
       if (b.cd <= 0) {
         const opts: string[] = []
         if (dist < 9) opts.push('slam', 'slam')
-        opts.push('beam')
-        if (b.phase === 2 || dist > 10) opts.push('missiles')
-        if (b.phase === 2 && dist > 7) opts.push('charge', 'charge')
+        // 被障碍挡住时光束/冲锋会穿模：只用越过障碍的导弹，或继续绕路
+        if (bossClear) opts.push('beam')
+        if (b.phase === 2 || dist > 10 || !bossClear) opts.push('missiles')
+        if (b.phase === 2 && dist > 7 && bossClear) opts.push('charge', 'charge')
+        if (!bossClear && Math.random() < 0.5) { b.cd = 0.8; break }
         let a = pick(opts)
         if (a === b.lastAtk && opts.length > 1) a = pick(opts)
         b.lastAtk = a
@@ -1250,7 +1473,7 @@ function updateBoss(dt: number) {
           addLine(b.x, b.z, b.beamFrom, 34, 0.25, 0.85 / rage)
         } else if (a === 'missiles') {
           b.state = 'missiles'
-          b.missileLeft = b.phase === 2 ? 14 : 9; b.missileT = 0.5
+          b.missileLeft = b.phase === 2 ? Math.round(L().boss.missiles * 1.5) : L().boss.missiles; b.missileT = 0.5
           audio.roar(1.1)
         } else {
           b.state = 'chargeWind'
@@ -1395,7 +1618,7 @@ function updateProjectiles(dt: number) {
   for (const b of world.bullets) {
     if (!b.active) continue
     b.x += b.vx * dt; b.z += b.vz * dt; b.life -= dt
-    if (b.life <= 0 || pointInObstacle(b.x, b.z) || Math.abs(b.x) > 70 || Math.abs(b.z) > 70) {
+    if (b.life <= 0 || pointInObstacle(b.x, b.z) || !isWalkable(b.x, b.z)) {
       b.active = false
       addGlow(b.x, b.y, b.z, 4, 4, 3, 2, 0.5, 0.15, 0.25, 8)
       continue
@@ -1407,33 +1630,53 @@ function updateProjectiles(dt: number) {
   }
   for (const s of world.spears) {
     if (!s.active) continue
-    s.life -= dt
+    s.life -= dt; s.t += dt
+    // 回旋血镰：飞出 → 折返追向玩家
+    if (s.kind === 2 && s.back) {
+      const dx = p.x - s.x, dz = p.z - s.z, d = Math.hypot(dx, dz) || 1
+      s.dx = dx / d; s.dz = dz / d
+      s.speed = Math.min(40, s.speed + dt * 40)
+      if (d < 1.4 * p.size) { s.active = false; p.boomerangOut = false; continue }
+    }
     const step = s.speed * dt
     s.x += s.dx * step; s.z += s.dz * step
-    if (Math.random() < 0.7) spray(s.x, s.y, s.z, -s.dx, 0, -s.dz, 1, 2, 0.3, 0.03, 0.06)
-    addGlow(s.x, s.y, s.z, 1, 0.5, 2.5, 0.05, 0.05, 0.35, 0.18)
+    if (s.kind === 0) {
+      if (Math.random() < 0.7) spray(s.x, s.y, s.z, -s.dx, 0, -s.dz, 1, 2, 0.3, 0.03, 0.06)
+      addGlow(s.x, s.y, s.z, 1, 0.5, 2.5, 0.05, 0.05, 0.35, 0.18)
+    } else if (s.kind === 1) {
+      if (Math.random() < 0.5) addGlow(s.x, s.y, s.z, 1, 0.3, 3, 0.15, 0.1, 0.22, 0.14)
+    } else if (Math.random() < 0.5) spray(s.x, s.y, s.z, rand(-1, 1), 0, rand(-1, 1), 1, 3, 0.4, 0.03, 0.07)
+    const hitR = s.kind === 2 ? 1.5 : s.kind === 1 ? 0.45 : 0.7
     for (const e of world.enemies) {
       if (!e.active || s.hits.includes(e.id)) continue
-      if (Math.hypot(e.x - s.x, e.z - s.z) < 0.7 + e.def.radius * e.def.scale) {
+      if (Math.hypot(e.x - s.x, e.z - s.z) < hitR + e.def.radius * e.def.scale) {
         s.hits.push(e.id)
-        const c = crit()
-        damageEnemy(e, s.dmg * (c ? 1.8 : 1), { knock: 7, kx: s.dx, kz: s.dz, crit: c, source: 'spear' })
+        const c = crit(s.kind === 0 ? 0 : W().crit)
+        damageEnemy(e, s.dmg * (c ? 1.8 : 1), { knock: s.kind === 1 ? 5 : 7, kx: s.dx, kz: s.dz, crit: c, source: s.kind === 0 ? 'spear' : 'bolt' })
         audio.hit(false)
-        stop(0.02)
+        if (s.kind !== 1) stop(0.02)
+        if (s.hits.length >= s.pierce) { s.life = 0; break }
       }
     }
     const b = world.boss
-    if (b.active && !s.bossHit && Math.hypot(b.x - s.x, b.z - s.z) < b.radius + 0.6) {
+    if (b.active && !s.bossHit && Math.hypot(b.x - s.x, b.z - s.z) < b.radius + hitR) {
       s.bossHit = true
       damageBoss(s.dmg)
       audio.hit(false)
+      if (s.kind === 1) s.life = 0
     }
     const pos = { x: s.x, z: s.z }
-    const out = clampWalkable(pos, 0.1) || pointInObstacle(s.x, s.z)
+    const out = clampWalkable(pos, 0.1) || (s.kind !== 2 && pointInObstacle(s.x, s.z))
+    if (s.kind === 2) {
+      // 撞墙或飞到尽头就折返，折返后清空命中表（往返各打一次）
+      if (!s.back && (s.life <= 0 || out)) { s.back = true; s.hits.length = 0; s.bossHit = false; s.speed = 18; if (out) { s.x = pos.x; s.z = pos.z } }
+      if (s.back && s.t > 3) { s.active = false; p.boomerangOut = false }
+      continue
+    }
     if (s.life <= 0 || out) {
       s.active = false
-      burst(s.x, s.y, s.z, 14, 6)
-      if (P().spearBoom) {
+      burst(s.x, s.y, s.z, s.kind === 1 ? 6 : 14, 6)
+      if (s.kind === 0 && P().spearBoom) {
         const bm = world.booms.find((q) => !q.active)
         if (bm) Object.assign(bm, { active: true, x: s.x, z: s.z, r: 3.2, dmg: s.dmg * 0.8, delay: 0, fire: false })
       }
@@ -1513,6 +1756,93 @@ function updateCorpses(dt: number) {
   }
 }
 
+// ═══════════════════════ 金币 ═══════════════════════
+/** 在 (x,z) 抛出 n 枚金币，每枚面值 value（乘关卡与难度倍率） */
+function dropCoins(x: number, z: number, n: number, value: number) {
+  const v = Math.max(1, Math.round(value * L().coin * D().coin))
+  for (let k = 0; k < n; k++) {
+    const c = world.coins.find((q) => !q.active)
+    if (!c) return
+    const a = rand(0, TAU), sp = rand(1.5, 4.5)
+    Object.assign(c, { active: true, x, y: 1, z, vx: Math.cos(a) * sp, vy: rand(6, 9), vz: Math.sin(a) * sp, t: 0, value: v, spin: rand(0, TAU) })
+  }
+}
+
+function updateCoins(dt: number) {
+  const p = P()
+  // 清场 / 通关后全图金币自动飞向玩家
+  const vacuum = world.betweenT >= 0 || world.victoryT >= 0
+  for (const c of world.coins) {
+    if (!c.active) continue
+    c.t += dt
+    c.spin += dt * 6
+    const dx = p.x - c.x, dz = p.z - c.z, d = Math.hypot(dx, dz)
+    const magnet = c.t > 0.55 && !p.dead && (vacuum || d < 7 + 2 * p.size)
+    if (magnet) {
+      const sp = 12 + c.t * 14
+      c.vx = (dx / (d || 1)) * sp; c.vz = (dz / (d || 1)) * sp
+      c.vy = (1.2 * p.size - c.y) * 8
+    } else {
+      c.vy -= 22 * dt
+      const fr = Math.exp(-2.5 * dt)
+      c.vx *= fr; c.vz *= fr
+    }
+    c.x += c.vx * dt; c.y += c.vy * dt; c.z += c.vz * dt
+    if (c.y < 0.25 && !magnet) { c.y = 0.25; c.vy = Math.abs(c.vy) > 3 ? -c.vy * 0.35 : 0 }
+    if (d < 1.1 * p.size && c.t > 0.3) {
+      c.active = false
+      world.runCoins += c.value
+      world.bankPending += c.value
+      addGlow(c.x, c.y, c.z, 3, 2.5, 3, 2.2, 0.6, 0.18, 0.3)
+      audio.coin()
+    }
+    if (c.t > 25) c.active = false
+  }
+}
+
+/** 把本局拾取的金币写入存档（10Hz 调用；立即入账，中途退出也不会丢） */
+function bankCoins(tickets = 0) {
+  if (world.bankPending <= 0 && tickets <= 0) return
+  const m = cloneMeta(store.get().meta)
+  m.coins += world.bankPending
+  m.tickets += tickets
+  world.bankPending = 0
+  saveMeta(m)
+  store.set({ meta: m })
+}
+
+// ═══════════════════════ 关卡机制 ═══════════════════════
+function updateMutators(dt: number) {
+  const mut = L().mutator
+  if (mut === 'none' || world.phase !== 'playing' || P().dead || world.victoryT >= 0) return
+  // 波次之间的选卡空档不触发
+  if (world.betweenT >= 0 || world.waveIdx < 0) return
+  world.mutT -= dt
+  if (world.mutT > 0) return
+  const p = P()
+  if (mut === 'mortar') {
+    // 迫击炮：两发预判落点 + 三发随机散布，红圈 1.6 秒后落弹，也会炸伤敌人
+    world.mutT = rand(8, 11) * (world.bossWave ? 1.4 : 1)
+    for (let k = 0; k < 5; k++) {
+      const lead = k < 2
+      const x = lead ? p.x + p.vx * 0.6 + rand(-2, 2) : p.x + rand(-13, 13)
+      const z = lead ? p.z + p.vz * 0.6 + rand(-2, 2) : p.z + rand(-13, 13)
+      if (isWalkable(x, z)) addHazard(x, z, 3.4, 1.6 + k * 0.12, 22)
+    }
+    flashPrompt('炮击预警——离开红圈', 1.2)
+    audio.gun(0.15)
+  } else if (mut === 'pylons') {
+    // 净化塔：轮流放出冲击环，冲刺的无敌帧可以穿过
+    world.mutT = world.bossWave ? 3.2 : 2.4
+    const i = Math.floor(world.time / 2.4) % PYLONS.length
+    const [x, z] = PYLONS[i]
+    const w = world.dwaves.find((q) => !q.active)
+    if (w) Object.assign(w, { active: true, x, z, r: 2, speed: 9, maxR: 19, dmg: 12, hit: false })
+    addGlow(x, 4, z, 24, 6, 2.5, 2.2, 3.2, 0.35, 0.6)
+    addWave(x, z, 4, 0.4, 2.5, 2.2, 3.2, 1)
+  }
+}
+
 // ═══════════════════════ 波次推进 ═══════════════════════
 function updateSpawning(dt: number) {
   if (world.bossWave) return
@@ -1552,12 +1882,14 @@ export function step(realDt: number) {
   world.time += dt
   if (world.phase === 'playing') world.stats.time += dt
 
+  updateNav(dt, P().x, P().z)
   updatePlayer(dt)
   updateEnemies(dt)
   updateBoss(dt)
   updateProjectiles(dt)
   updateCorpses(dt)
-  if (world.phase === 'playing') updateSpawning(dt)
+  updateCoins(dt)
+  if (world.phase === 'playing') { updateSpawning(dt); updateMutators(dt) }
 
   const p = P()
   updateFx(dt, p.x, 1.2 * p.size, p.z, 0.7 * p.size)
@@ -1585,6 +1917,7 @@ export function step(realDt: number) {
 
 function pushUI() {
   const p = P()
+  bankCoins()
   const b = world.boss
   let prompt = world.prompt
   if (!prompt && p.devourT < 0 && !p.dead) {
@@ -1597,7 +1930,7 @@ function pushUI() {
     }
   }
   store.set({
-    hp: p.hp, maxHp: p.maxHp, blood: p.blood, mass: p.mass, form: p.form,
+    hp: p.hp, maxHp: p.maxHp, blood: p.blood, mass: p.mass, weapon: p.weapon, loadout: p.loadout, runCoins: world.runCoins,
     wave: world.waveIdx + 1, waveTotal: WAVES_().length + 1,
     killsLeft: Math.max(0, world.killsLeft), kills: world.stats.kills,
     combo: world.combo, comboT: world.comboT,
@@ -1609,13 +1942,15 @@ function pushUI() {
       dash: [Math.max(0, p.dashCd), DASH_CD * p.dashCdMul],
     },
     stunned: p.stunT > 0,
-    boss: b.active ? { name: '净化者 · 零号', hp: b.hp, maxHp: b.maxHp, poise: b.poise / b.poiseMax, phase: b.phase, stunned: b.state === 'stun' } : null,
+    boss: b.active ? { name: L().boss.name, hp: b.hp, maxHp: b.maxHp, poise: b.poise / b.poiseMax, phase: b.phase, stunned: b.state === 'stun' } : null,
     prompt,
     stats: { ...world.stats },
   })
 }
 
 export const devAPI = {
+  coins(n = 1000) { const m = cloneMeta(store.get().meta); m.coins += n; saveMeta(m); store.set({ meta: m }) },
+  level(i: number, play = false) { store.set({ level: i, unlocked: Math.max(store.get().unlocked, i) }); if (play) newGame(i) },
   skipWave() {
     for (const e of world.enemies) if (e.active) killEnemy(e, 1, 0, 5, false)
     world.queue = []; world.killsLeft = 0

@@ -1,14 +1,28 @@
 // 极简外部状态仓库：游戏循环低频推送快照给 React UI，避免每帧触发 React 渲染
 import { loadUnlocked, type Difficulty, type UpgradeDef } from './config'
+import { loadMeta, type DrawResult, type Meta } from './meta'
+import type { WeaponId } from './weapons'
 
-export type Phase = 'title' | 'levels' | 'playing' | 'upgrade' | 'paused' | 'dead' | 'victory'
+export type Phase = 'title' | 'levels' | 'armory' | 'gacha' | 'playing' | 'upgrade' | 'paused' | 'dead' | 'victory'
 
 export interface UIState {
   phase: Phase
   hp: number; maxHp: number
   blood: number
   mass: number
-  form: 'claw' | 'blade'
+  /** 当前武器与本局出战槽位 */
+  weapon: WeaponId
+  loadout: WeaponId[]
+  /** 本局拾取的金币 */
+  runCoins: number
+  /** 局外存档（金币 / 抽卡次数 / 武器库） */
+  meta: Meta
+  /** 最近一次抽卡结果（null = 未在展示） */
+  gacha: DrawResult[] | null
+  /** 本局通关奖励：首通赠送的抽卡次数 */
+  runTickets: number
+  /** 从哪个界面进入武器库 / 抽卡，返回时回到那里 */
+  back: Phase
   wave: number; waveTotal: number
   killsLeft: number
   kills: number
@@ -40,7 +54,7 @@ function savedDiff(): Difficulty {
 }
 
 let state: UIState = {
-  phase: 'title', hp: 100, maxHp: 100, blood: 0, mass: 1, form: 'claw', wave: 0, waveTotal: 5,
+  phase: 'title', hp: 100, maxHp: 100, blood: 0, mass: 1, weapon: 'claw', loadout: ['claw', 'blade'], runCoins: 0, meta: loadMeta(), gacha: null, runTickets: 0, back: 'levels', wave: 0, waveTotal: 5,
   killsLeft: 0, kills: 0, combo: 0, comboT: 0, dashReady: 1,
   cds: { spear: [0, 1], nova: [0, 1], devour: [0, 1], dash: [0, 1] }, stunned: false, difficulty: savedDiff(), level: 0, unlocked: loadUnlocked(), justUnlocked: -1, boss: null, banner: null, prompt: null,
   choices: [], owned: {}, stats: { time: 0, kills: 0, devours: 0, maxCombo: 0, maxMass: 1, damage: 0 },

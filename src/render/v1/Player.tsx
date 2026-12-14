@@ -2,8 +2,9 @@
 import { useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
-import { ATTACKS } from '../../game/config'
+import { WEAPONS, type AnimKey, type WeaponId } from '../../game/weapons'
 import { world } from '../../game/world'
+import { PropMeshes, RIGHT_PROPS, WHIP_SEGS, useWeaponGeos, writeWhip } from '../weaponMeshes'
 import { damp, dampAngle, lerp, TAU } from '../../game/math'
 import { makeBloodLiquid, shared } from '../materials'
 
@@ -13,17 +14,15 @@ interface Anim { wind: Key; hit: Key; end: Key; spin?: boolean }
 
 const REST_R: V3 = [0, 0, -0.18], REST_L: V3 = [0, 0, 0.18]
 const K = (R: V3, L: V3, tw = 0, cr = 0, pitch = 0): Key => ({ R, L, tw, cr, pitch })
-const ANIMS: Record<'claw' | 'blade', Anim[]> = {
-  claw: [
-    { wind: K([0.4, 0, -1.4], [0.2, 0, 0.3], -0.55), hit: K([-1.45, 0, 0.55], [0.3, 0, 0.3], 0.45, 0.05, 0.15), end: K([-1.0, 0, 0.8], [0.2, 0, 0.3], 0.3) },
-    { wind: K([0.2, 0, -0.3], [0.4, 0, 1.4], 0.55), hit: K([0.3, 0, -0.3], [-1.45, 0, -0.55], -0.45, 0.05, 0.15), end: K([0.2, 0, -0.3], [-1.0, 0, -0.8], -0.3) },
-    { wind: K([-2.9, 0, -0.35], [-2.9, 0, 0.35], 0, -0.1, -0.25), hit: K([-0.6, 0, -0.25], [-0.6, 0, 0.25], 0, 0.42, 0.45), end: K([-0.5, 0, -0.3], [-0.5, 0, 0.3], 0, 0.3, 0.3) },
-  ],
-  blade: [
-    { wind: K([0.35, 0, -1.6], [0.2, 0, 0.4], -0.85), hit: K([-1.5, 0, 0.95], [0.4, 0, 0.4], 0.65, 0.12, 0.2), end: K([-1.1, 0, 1.1], [0.3, 0, 0.3], 0.5, 0.05) },
-    { wind: K([-1.35, 0, 1.1], [0.3, 0, 0.4], 0.75), hit: K([-1.2, 0, -1.4], [0.3, 0, 0.4], -0.7, 0.12, 0.2), end: K([-0.8, 0, -1.5], [0.2, 0, 0.3], -0.5, 0.05) },
-    { wind: K([-0.3, 0, -1.5], [-0.2, 0, 1.2], 0, 0.15), hit: K([-0.2, 0, -1.55], [-0.2, 0, 1.3], 0, 0.25, 0.1), end: K([-0.3, 0, -1.4], [-0.2, 0, 1.0], 0, 0.1), spin: true },
-  ],
+const ANIMS: Record<AnimKey, Anim> = {
+  swipeR: { wind: K([0.4, 0, -1.4], [0.2, 0, 0.3], -0.55), hit: K([-1.45, 0, 0.55], [0.3, 0, 0.3], 0.45, 0.05, 0.15), end: K([-1.0, 0, 0.8], [0.2, 0, 0.3], 0.3) },
+  swipeL: { wind: K([0.2, 0, -0.3], [0.4, 0, 1.4], 0.55), hit: K([0.3, 0, -0.3], [-1.45, 0, -0.55], -0.45, 0.05, 0.15), end: K([0.2, 0, -0.3], [-1.0, 0, -0.8], -0.3) },
+  slam: { wind: K([-2.9, 0, -0.35], [-2.9, 0, 0.35], 0, -0.1, -0.25), hit: K([-0.6, 0, -0.25], [-0.6, 0, 0.25], 0, 0.42, 0.45), end: K([-0.5, 0, -0.3], [-0.5, 0, 0.3], 0, 0.3, 0.3) },
+  bigR: { wind: K([0.35, 0, -1.6], [0.2, 0, 0.4], -0.85), hit: K([-1.5, 0, 0.95], [0.4, 0, 0.4], 0.65, 0.12, 0.2), end: K([-1.1, 0, 1.1], [0.3, 0, 0.3], 0.5, 0.05) },
+  bigL: { wind: K([-1.35, 0, 1.1], [0.3, 0, 0.4], 0.75), hit: K([-1.2, 0, -1.4], [0.3, 0, 0.4], -0.7, 0.12, 0.2), end: K([-0.8, 0, -1.5], [0.2, 0, 0.3], -0.5, 0.05) },
+  spin: { wind: K([-0.3, 0, -1.5], [-0.2, 0, 1.2], 0, 0.15), hit: K([-0.2, 0, -1.55], [-0.2, 0, 1.3], 0, 0.25, 0.1), end: K([-0.3, 0, -1.4], [-0.2, 0, 1.0], 0, 0.1), spin: true },
+  thrust: { wind: K([0.7, 0, -0.25], [0.2, 0, 0.3], -0.35, 0.1), hit: K([-1.55, 0, 0.05], [0.3, 0, 0.3], 0.3, 0.05, 0.25), end: K([-1.3, 0, 0.05], [0.2, 0, 0.3], 0.2) },
+  shoot: { wind: K([-1.3, 0, 0.08], [0.2, 0, 0.3], 0.1), hit: K([-1.6, 0, 0.04], [0.2, 0, 0.3], 0.12, 0, -0.08), end: K([-1.45, 0, 0.06], [0.2, 0, 0.3], 0.1) },
 }
 
 const ease = (x: number) => 1 - Math.pow(1 - x, 3)
@@ -61,7 +60,11 @@ export function Player() {
   const armL = useRef<THREE.Group>(null!)
   const legR = useRef<THREE.Group>(null!)
   const legL = useRef<THREE.Group>(null!)
-  const blade = useRef<THREE.Group>(null!)
+  const props = useRef<Partial<Record<WeaponId, THREE.Group>>>({})
+  const fangL = useRef<THREE.Group>(null!)
+  const clawsL = useRef<THREE.Group>(null!)
+  const handMark = useRef<THREE.Object3D>(null!)
+  const whip = useRef<THREE.InstancedMesh>(null!)
   const clawsR = useRef<THREE.Group>(null!)
   const spikes = useRef<THREE.Group>(null!)
   const tendrils = useRef<THREE.InstancedMesh>(null!)
@@ -71,18 +74,10 @@ export function Player() {
   const flesh = useMemo(() => makeFlesh(), [])
   const liquid = useMemo(() => makeBloodLiquid(2.2), [])
   const eyeMat = useMemo(() => new THREE.MeshBasicMaterial({ color: new THREE.Color(6, 0.3, 0.2), toneMapped: false }), [])
-  const bladeGeo = useMemo(() => {
-    const s = new THREE.Shape()
-    s.moveTo(-0.1, 0)
-    s.quadraticCurveTo(-0.28, -0.9, -0.12, -2.1)
-    s.lineTo(0.02, -2.75)
-    s.quadraticCurveTo(0.2, -1.6, 0.13, -0.6)
-    s.lineTo(0.1, 0)
-    const g = new THREE.ExtrudeGeometry(s, { depth: 0.05, bevelEnabled: true, bevelThickness: 0.03, bevelSize: 0.03, bevelSegments: 2, curveSegments: 10 })
-    g.translate(0, 0, -0.025)
-    g.rotateY(Math.PI / 2)
-    return g
-  }, [])
+  const G = useWeaponGeos()
+  const bone = useMemo(() => new THREE.MeshStandardMaterial({ color: '#e0d0b8', roughness: 0.5, emissive: '#200808' }), [])
+  const glow = useMemo(() => new THREE.MeshBasicMaterial({ color: new THREE.Color(6, 0.4, 0.3), toneMapped: false }), [])
+  const segGeo = useMemo(() => new THREE.CylinderGeometry(1, 1, 1, 6), [])
   const tendrilGeo = useMemo(() => new THREE.IcosahedronGeometry(1, 1), [])
   const _m = useMemo(() => new THREE.Matrix4(), [])
   const _v = useMemo(() => new THREE.Vector3(), [])
@@ -111,8 +106,8 @@ export function Player() {
     let spinYaw = 0
 
     if (p.atkActive) {
-      const def = ATTACKS[p.form][p.atkStep]
-      const a = ANIMS[p.form][p.atkStep]
+      const def = WEAPONS[p.weapon].combo[p.atkStep]
+      const a = ANIMS[def.anim]
       const tt = p.atkT
       let from: Key, to: Key, k: number
       if (tt < def.hitAt) {
@@ -136,7 +131,7 @@ export function Player() {
 
     const L = 28
     for (let i = 0; i < 3; i++) { s.aR[i] = damp(s.aR[i], tR[i], L, dt); s.aL[i] = damp(s.aL[i], tL[i], L, dt) }
-    s.twist = p.atkActive && ANIMS[p.form][p.atkStep].spin ? tw + spinYaw : dampAngle(s.twist, tw, L, dt)
+    s.twist = p.atkActive && ANIMS[WEAPONS[p.weapon].combo[p.atkStep].anim].spin ? tw + spinYaw : dampAngle(s.twist, tw, L, dt)
     s.crouch = damp(s.crouch, cr, 18, dt)
     s.pitch = damp(s.pitch, pitch, 14, dt)
 
@@ -149,12 +144,26 @@ export function Player() {
     legL.current.rotation.x = damp(legL.current.rotation.x, lungL, 20, dt)
     head.current.rotation.x = p.devourT >= 0 ? 0.4 : -s.pitch * 0.4
 
-    // 形态
-    const isBlade = p.form === 'blade'
-    blade.current.visible = isBlade
-    clawsR.current.visible = !isBlade
+    // 武器
+    const Wp = p.weapon
+    const grow = (1 + (world.owned.claw ?? 0) * 0.05) * (p.formT > 0 ? 1 - p.formT * 3 : 1)
+    for (const id of RIGHT_PROPS.concat('cannon')) {
+      const g = props.current[id]
+      if (!g) continue
+      g.visible = Wp === id && !(id === 'scythe' && p.boomerangOut)
+      g.scale.setScalar(id === 'blade' ? grow : 0.6 * grow)
+    }
+    fangL.current.visible = Wp === 'fangs'
+    fangL.current.scale.setScalar(0.6 * grow)
+    clawsR.current.visible = clawsL.current.visible = Wp === 'claw'
+    whip.current.visible = Wp === 'whip' && !p.dead
+    if (whip.current.visible) {
+      handMark.current.getWorldPosition(_v)
+      root.current.updateMatrixWorld()
+      root.current.worldToLocal(_v)
+      writeWhip(whip.current, _v.x, _v.y, _v.z, p, p.atkActive ? WEAPONS.whip.combo[p.atkStep] : null, t)
+    }
     const pulse = 1 + 0.4 * Math.max(0, Math.sin(t * 7.5)) ** 8
-    blade.current.scale.setScalar(isBlade ? (1 + (world.owned.claw ?? 0) * 0.05) * (p.formT > 0 ? 1 - p.formT * 3 : 1) : 1)
 
     // 进化：骨刺 + 血触
     spikes.current.visible = p.evolve >= 2
@@ -233,15 +242,23 @@ export function Player() {
               <mesh key={i} material={liquid} position={[x, -0.22, 0.05]} rotation={[Math.PI + 0.25, 0, x * 2]}><coneGeometry args={[0.035, 0.5, 5]} /></mesh>
             ))}
           </group>
-          <group ref={blade} position={[0, -0.82, 0]}>
-            <mesh material={liquid} geometry={bladeGeo} />
+          <group position={[0, -0.82, 0]}>
+            {RIGHT_PROPS.concat('cannon').map((id) => (
+              <group key={id} ref={(g) => { if (g) props.current[id] = g }} visible={false}>
+                <PropMeshes id={id} G={G} liquid={liquid} bone={bone} glow={glow} />
+              </group>
+            ))}
+            <object3D ref={handMark} />
           </group>
         </group>
         {/* 左臂 */}
         <group ref={armL} position={[0.46, 1.5, 0]}>
           <mesh material={flesh.m} position={[0, -0.32, 0]}><capsuleGeometry args={[0.13, 0.42, 4, 10]} /></mesh>
           <mesh material={flesh.m} position={[0, -0.72, 0]}><capsuleGeometry args={[0.11, 0.3, 4, 10]} /></mesh>
-          <group position={[0, -0.92, 0]}>
+          <group ref={fangL} position={[0, -0.82, 0]} visible={false}>
+            <PropMeshes id="fangs" G={G} liquid={liquid} bone={bone} glow={glow} />
+          </group>
+          <group ref={clawsL} position={[0, -0.92, 0]}>
             {[-0.07, 0, 0.07].map((x, i) => (
               <mesh key={i} material={liquid} position={[x, -0.22, 0.05]} rotation={[Math.PI + 0.25, 0, x * 2]}><coneGeometry args={[0.035, 0.5, 5]} /></mesh>
             ))}
@@ -249,6 +266,7 @@ export function Player() {
         </group>
         <instancedMesh ref={tendrils} args={[tendrilGeo, liquid, 42]} frustumCulled={false} />
       </group>
+      <instancedMesh ref={whip} args={[segGeo, liquid, WHIP_SEGS]} frustumCulled={false} visible={false} />
       {/* 腿 */}
       <group ref={legR} position={[-0.2, 0.86, 0]}>
         <mesh material={flesh.m} position={[0, -0.4, 0]}><capsuleGeometry args={[0.14, 0.55, 4, 10]} /></mesh>

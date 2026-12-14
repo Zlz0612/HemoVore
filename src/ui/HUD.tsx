@@ -3,6 +3,9 @@ import { store, type UIState } from '../game/store'
 import { chooseUpgrade, newGame, setPhase } from '../game/world'
 import { audio } from '../game/audio'
 import { DIFFS, EVOLVE, LEVELS, NOVA_COST, RARITY_COLOR, SPEAR_COST, type Difficulty } from '../game/config'
+import { WEAPONS, W_RARITY_COLOR } from '../game/weapons'
+import { FIRST_CLEAR_TICKETS } from '../game/meta'
+import { Armory, Gacha, IconCoin, Wallet, openArsenal } from './Arsenal'
 
 const useUI = () => useSyncExternalStore(store.subscribe, store.get)
 
@@ -23,13 +26,15 @@ export function UI() {
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [])
-  const inGame = ui.phase !== 'title' && ui.phase !== 'levels'
+  const inGame = ui.phase !== 'title' && ui.phase !== 'levels' && ui.phase !== 'armory' && ui.phase !== 'gacha'
   return (
     <>
       {inGame && <HUD ui={ui} />}
       <Vignettes ui={ui} />
       {ui.phase === 'title' && <Title />}
       {ui.phase === 'levels' && <LevelSelect ui={ui} />}
+      {ui.phase === 'armory' && <Armory ui={ui} />}
+      {ui.phase === 'gacha' && <Gacha ui={ui} />}
       {ui.phase === 'upgrade' && <Upgrade ui={ui} />}
       {ui.phase === 'paused' && <Pause ui={ui} />}
       {(ui.phase === 'dead' || ui.phase === 'victory') && <EndScreen ui={ui} />}
@@ -121,7 +126,7 @@ function HUD({ ui }: { ui: UIState }) {
           {ui.boss ? '终夜 · 净化者' : `第 ${ui.wave} / ${ui.waveTotal - 1} 夜`}
           {!ui.boss && ui.wave > 0 && <span className="left">剩余 {ui.killsLeft}</span>}
         </div>
-        <div className="kills">屠戮 {ui.kills}</div>
+        <div className="kills">屠戮 {ui.kills}<span className="hud-coin"><IconCoin />{ui.runCoins}</span></div>
         <div className="stage">
           <span className="stage-name">{stageName}</span>
           <span className="mass">体型 ×{ui.mass.toFixed(2)}</span>
@@ -151,13 +156,22 @@ function HUD({ ui }: { ui: UIState }) {
           </div>
         </div>
         <div className="skills">
-          <Skill k="左键" name={ui.form === 'claw' ? '血爪' : '血刃'} sub="三段连击" active />
+          <Skill k="左键" name={WEAPONS[ui.weapon].name} sub={`${WEAPONS[ui.weapon].combo.length} 段连击`} active />
           <Skill k="右键" name="血矛" sub={`耗血 ${SPEAR_COST}`} ready={ui.blood >= SPEAR_COST} cdv={ui.cds.spear} />
           <Skill k="空格" name="冲刺" sub="无敌帧" cdv={ui.cds.dash} />
           <Skill k="F" name="吞噬" sub="回血·成长" cdv={ui.cds.devour} />
           <Skill k="Q" name="血爆" sub={`耗血 ${NOVA_COST}`} ready={ui.blood >= NOVA_COST} glow={ui.blood >= NOVA_COST && ui.cds.nova[0] <= 0} cdv={ui.cds.nova} />
-          <Skill k="Tab" name="切换" sub={ui.form === 'claw' ? '→ 血刃' : '→ 血爪'} />
         </div>
+        {ui.loadout.length > 1 && (
+          <div className="wstrip" aria-label="武器槽位">
+            {ui.loadout.map((id, i) => (
+              <div key={id} className={`wslot ${ui.weapon === id ? 'on' : ''}`} style={{ ['--rc' as string]: W_RARITY_COLOR[WEAPONS[id].rarity] }}>
+                <i>{i + 1}</i><b>{WEAPONS[id].icon}</b><span>{WEAPONS[id].name}</span>
+              </div>
+            ))}
+            <div className="wslot-tip">1 / 2 / 3 · Tab</div>
+          </div>
+        )}
       </div>
 
       {ui.prompt && <div className="prompt">{ui.prompt}</div>}
@@ -219,10 +233,10 @@ function Help() {
       <div><b>WASD</b> 移动　<b>鼠标</b> 瞄准</div>
       <div><b>左键</b> 连击（第三段为范围重击）</div>
       <div><b>右键</b> 投掷血矛（贯穿，消耗血）</div>
-      <div><b>空格</b> 冲刺闪避　<b>Tab / 滚轮</b> 血爪 ⇄ 血刃</div>
+      <div><b>空格</b> 冲刺闪避　<b>1/2/3 · Tab · 滚轮</b> 切换武器</div>
       <div><b>F</b> 吞噬附近敌人：回血 + 体型成长</div>
       <div><b>Q</b> 血爆（血 ≥ 50，冷却 14s）</div>
-      <div>生命值显示在<b>角色脚下</b>，走位时也能看到</div>
+      <div>击杀掉落<b>金币</b>，可在血契祭坛抽取新武器</div>
     </div>
   )
 }
@@ -269,11 +283,11 @@ function Title() {
           Demo 模式<span>风格化画面</span>
         </button>
         <div className="title-meta">
-          <span>3 个关卡</span><span>每关约 6–9 分钟</span><span>键盘 + 鼠标</span>
+          <span>3 张地图</span><span>8 把武器</span><span>每关约 6–10 分钟</span><span>键盘 + 鼠标</span>
         </div>
         <div className="title-keys">
           <div><b>WASD</b> 移动</div><div><b>左键</b> 连击</div><div><b>右键</b> 血矛</div>
-          <div><b>空格</b> 冲刺</div><div><b>F</b> 吞噬</div><div><b>Q</b> 血爆</div><div><b>Tab</b> 切换血刃</div>
+          <div><b>空格</b> 冲刺</div><div><b>F</b> 吞噬</div><div><b>Q</b> 血爆</div><div><b>1/2/3</b> 切换武器</div>
         </div>
         {matchMedia('(pointer: coarse)').matches && <div className="title-warn">检测到触屏设备：本作需要键盘与鼠标操作，建议在电脑上游玩。</div>}
       </div>
@@ -297,6 +311,11 @@ function LevelSelect({ ui }: { ui: UIState }) {
   }, [])
   return (
     <div className="levels">
+      <div className="lv-bar">
+        <Wallet meta={ui.meta} />
+        <button className="btn-ghost sm" onClick={() => openArsenal('armory')}>武器库</button>
+        <button className={`btn-ghost sm ${ui.meta.tickets > 0 ? 'hot' : ''}`} onClick={() => openArsenal('gacha')}>血契祭坛{ui.meta.tickets > 0 && <em>{ui.meta.tickets}</em>}</button>
+      </div>
       <div className="lv-head">
         <div className="lv-title">选择关卡{ui.style === 'demo' && <span className="lv-mode">Demo 模式</span>}</div>
         <div className="lv-sub">通关上一关以解锁下一关 · ← → 切换 · Enter 出发 · Esc 返回</div>
@@ -314,13 +333,20 @@ function LevelSelect({ ui }: { ui: UIState }) {
               <div className="lv-name">{L.name}</div>
               <div className="lv-place">{L.place}</div>
               <div className="lv-desc">{locked ? `通关「${LEVELS[i - 1].name}」后解锁` : L.desc}</div>
-              <div className="lv-foot">{L.waves.length} 夜 + 首领</div>
+              {!locked && <div className="lv-meta"><span>{L.size}</span><span>{L.feature}</span></div>}
+              <div className="lv-foot">
+                {L.waves.length} 夜 + 首领 · 敌人强度 ×{L.hp.toFixed(1)} · 金币 ×{L.coin}
+                {!ui.meta.cleared.includes(i) && <span className="lv-first">首通 +{FIRST_CLEAR_TICKETS[i]} 抽</span>}
+              </div>
               {locked && <div className="lv-lock"><IconLock /></div>}
             </button>
           )
         })}
       </div>
       <Diff />
+      <div className="lv-loadout">
+        出战：{ui.meta.loadout.map((id, i) => <span key={id} style={{ color: W_RARITY_COLOR[WEAPONS[id].rarity] }}>{i + 1}·{WEAPONS[id].name}</span>)}
+      </div>
       <div className="lv-actions">
         <button className="btn-ghost" onClick={toTitle}>返回</button>
         <button className="btn-start sm" onClick={() => start(sel)}>出发 · {lv.name}</button>
@@ -362,8 +388,15 @@ function Pause({ ui }: { ui: UIState }) {
     <div className="modal pause">
       <div className="up-title">暂停</div>
       <div className="up-sub">第 {LEVELS[ui.level].id} 关 · {LEVELS[ui.level].name} · {DIFFS[ui.difficulty].name}</div>
+      <Wallet meta={ui.meta} />
       <div className="menu">
         <button className="primary" onClick={() => setPhase('playing')} autoFocus>继续 [Esc]</button>
+        <div className="pause-arsenal">
+          <button onClick={() => openArsenal('armory')}>武器库 · 换装</button>
+          <button className={ui.meta.tickets > 0 ? 'hot' : ''} onClick={() => openArsenal('gacha')}>
+            血契祭坛{ui.meta.tickets > 0 && <em>{ui.meta.tickets}</em>}
+          </button>
+        </div>
         <button onClick={() => start()}>重新开始本关</button>
         <button onClick={() => toLevels()}>选择关卡</button>
         <button onClick={toTitle}>返回标题</button>
@@ -387,6 +420,11 @@ function EndScreen({ ui }: { ui: UIState }) {
     <div className={`modal end ${win ? 'win' : 'lose'}`}>
       <div className="end-title">{win ? (ui.level + 1 < LEVELS.length ? '此地已被吞噬' : '城市已被吞噬') : '你被净化了'}</div>
       <div className="end-sub">{win ? (ui.level + 1 < LEVELS.length ? '血噬者的饥饿蔓延向下一片街区。' : '血噬者在黎明前成为了这座城市唯一的王。') : '血液干涸……但饥饿永不消散。'}</div>
+      <div className="loot">
+        <span><IconCoin /> 本局金币 <b>+{ui.runCoins}</b></span>
+        {ui.runTickets > 0 && <span className="loot-t">首次通关 · 抽卡次数 <b>+{ui.runTickets}</b></span>}
+        <span className="loot-w">持有 <IconCoin /> {ui.meta.coins} · 抽卡次数 {ui.meta.tickets}</span>
+      </div>
       {ui.justUnlocked >= 0 && <div className="unlock-note">新关卡已解锁：第 {LEVELS[ui.justUnlocked].id} 关 · {LEVELS[ui.justUnlocked].name}</div>}
       <div className="stats">
         <div><span>用时</span><b>{fmt(s.time)}</b></div>
@@ -401,6 +439,7 @@ function EndScreen({ ui }: { ui: UIState }) {
         {nextLv && <button className="primary" onClick={() => start(ui.level + 1)} autoFocus>下一关 · {nextLv.name}</button>}
         <button className={nextLv ? '' : 'primary'} onClick={() => start()}>{win ? '再玩一次' : '再来一局'}</button>
         <button onClick={() => toLevels()}>选择关卡</button>
+        <button onClick={() => { audio.stopMusic(); openArsenal(ui.meta.tickets > 0 ? 'gacha' : 'armory') }}>{ui.meta.tickets > 0 ? `血契祭坛 · ${ui.meta.tickets} 次可抽` : '武器库'}</button>
         <button onClick={toTitle}>返回标题</button>
       </div>
     </div>

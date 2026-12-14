@@ -203,6 +203,22 @@ class AudioEngine {
     const t = this.ctx!.currentTime
     ;[293.7, 349.2, 440, 587.3].forEach((f, i) => this.tone('triangle', f, f, t + i * 0.06, 0.35, 0.18, 0.5))
   }
+  coin() {
+    if (!this.ok('coin', 45)) return
+    const t = this.ctx!.currentTime
+    const f = 1320 + Math.random() * 240
+    this.tone('square', f, f, t, 0.05, 0.05, 0.1)
+    this.tone('sine', f * 1.5, f * 1.5, t + 0.05, 0.12, 0.07, 0.2)
+  }
+  /** 抽卡揭晓：稀有度越高越华丽 */
+  reveal(tier: 0 | 1 | 2 | 3) {
+    if (!this.ok('reveal', 80)) return
+    const t = this.ctx!.currentTime
+    const base = [392, 440, 523.3, 659.3][tier]
+    const n = 2 + tier
+    for (let i = 0; i < n; i++) this.tone('triangle', base * (1 + i * 0.25), base * (1 + i * 0.25), t + i * 0.07, 0.4 + tier * 0.15, 0.14, 0.5)
+    if (tier >= 2) this.hiss(t, 0.8, 0.1, 'bandpass', 6000, 2000, 2, 0.6)
+  }
   heartbeat() {
     if (!this.ok('heart', 600)) return
     const t = this.ctx!.currentTime

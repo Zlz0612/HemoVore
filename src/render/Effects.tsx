@@ -198,10 +198,71 @@ function Spears() {
   useFrame(() => {
     let n = 0
     for (const s of world.spears) {
-      if (!s.active) continue
+      if (!s.active || s.kind !== 0) continue
       _e.set(0, Math.atan2(s.dx, s.dz), world.time * 20, 'YXZ')
       _q.setFromEuler(_e)
       _m.compose(_p.set(s.x, s.y, s.z), _q, _s.set(1, 1, 1))
+      ref.current.setMatrixAt(n++, _m)
+    }
+    ref.current.count = n
+    ref.current.instanceMatrix.needsUpdate = true
+  }, -1)
+  return <instancedMesh ref={ref} args={[geo, mat, N]} frustumCulled={false} />
+}
+
+/** 血噬炮的血弹（拉长的发光血珠） + 回旋血镰 */
+function Bolts() {
+  const ref = useRef<THREE.InstancedMesh>(null!)
+  const scy = useRef<THREE.InstancedMesh>(null!)
+  const N = world.spears.length
+  const geo = useMemo(() => new THREE.IcosahedronGeometry(0.22, 1), [])
+  const mat = useMemo(() => makeBloodLiquid(5), [])
+  const scyGeo = useMemo(() => {
+    const s = new THREE.Shape()
+    s.moveTo(0, 0); s.absarc(0, 0, 1.5, 0, Math.PI * 1.25, false); s.absarc(0.35, 0.2, 1.05, Math.PI * 1.15, 0, true)
+    const g = new THREE.ExtrudeGeometry(s, { depth: 0.06, bevelEnabled: true, bevelThickness: 0.03, bevelSize: 0.04, bevelSegments: 1, curveSegments: 16 })
+    g.rotateX(-Math.PI / 2)
+    return g
+  }, [])
+  const scyMat = useMemo(() => makeBloodLiquid(3.5), [])
+  useFrame(() => {
+    let n = 0, m = 0
+    for (const s of world.spears) {
+      if (!s.active) continue
+      if (s.kind === 1) {
+        _q.setFromAxisAngle(UP, Math.atan2(s.dx, s.dz))
+        _m.compose(_p.set(s.x, s.y, s.z), _q, _s.set(1, 1, 2.6))
+        ref.current.setMatrixAt(n++, _m)
+      } else if (s.kind === 2) {
+        _q.setFromAxisAngle(UP, -world.time * 22)
+        _m.compose(_p.set(s.x, s.y, s.z), _q, _s.set(1, 1, 1))
+        scy.current.setMatrixAt(m++, _m)
+      }
+    }
+    ref.current.count = n; ref.current.instanceMatrix.needsUpdate = true
+    scy.current.count = m; scy.current.instanceMatrix.needsUpdate = true
+  }, -1)
+  return (
+    <>
+      <instancedMesh ref={ref} args={[geo, mat, N]} frustumCulled={false} />
+      <instancedMesh ref={scy} args={[scyGeo, scyMat, 4]} frustumCulled={false} />
+    </>
+  )
+}
+
+/** 掉落的金币：旋转的金色圆片 */
+function Coins() {
+  const ref = useRef<THREE.InstancedMesh>(null!)
+  const N = world.coins.length
+  const geo = useMemo(() => new THREE.CylinderGeometry(0.26, 0.26, 0.06, 14).rotateX(Math.PI / 2), [])
+  const mat = useMemo(() => new THREE.MeshStandardMaterial({ color: '#ffc040', metalness: 1, roughness: 0.25, emissive: new THREE.Color(1.6, 0.9, 0.15), emissiveIntensity: 1 }), [])
+  useFrame(() => {
+    let n = 0
+    for (const c of world.coins) {
+      if (!c.active) continue
+      _q.setFromAxisAngle(UP, c.spin)
+      const k = Math.min(1, c.t * 6)
+      _m.compose(_p.set(c.x, c.y + 0.25 + Math.sin(c.spin * 0.7) * 0.05, c.z), _q, _s.set(k, k, k))
       ref.current.setMatrixAt(n++, _m)
     }
     ref.current.count = n
@@ -266,6 +327,8 @@ export function Effects() {
       <Spikes />
       <Bullets />
       <Spears />
+      <Bolts />
+      <Coins />
       <Orbs />
     </>
   )

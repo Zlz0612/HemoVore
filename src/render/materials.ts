@@ -4,6 +4,48 @@ export const shared = {
   time: { value: 0 },
   fxTime: { value: 0 }, // 与 fxClock 同步（血迹生长/干涸）
   camPos: { value: new THREE.Vector3() },
+  /** 镜头关注点（玩家）xyz + 镂空半径 w（w=0 关闭） */
+  focus: { value: new THREE.Vector4() },
+}
+
+/**
+ * 遮挡镂空：挡在镜头与玩家之间的建筑，按以镜头为顶点的圆锥挖空（屏幕上是围绕玩家的一个圆），
+ * 边缘做抖动过渡。用于楼体与贴在楼面上的招牌，视角拉高也不会被楼挡住。
+ */
+export function applyCutaway<M extends THREE.Material>(m: M): M {
+  const prev = m.onBeforeCompile.bind(m)
+  const prevKey = m.customProgramCacheKey.bind(m)
+  m.onBeforeCompile = (sh, r) => {
+    prev(sh, r)
+    sh.uniforms.uCutCam = shared.camPos
+    sh.uniforms.uCutFocus = shared.focus
+    sh.vertexShader = 'varying vec3 vCutW;\n' + sh.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
+      {
+        vec4 cutP = vec4(transformed, 1.0);
+        #ifdef USE_INSTANCING
+          cutP = instanceMatrix * cutP;
+        #endif
+        vCutW = (modelMatrix * cutP).xyz;
+      }`)
+    sh.fragmentShader = 'varying vec3 vCutW;\nuniform vec3 uCutCam;\nuniform vec4 uCutFocus;\n' + sh.fragmentShader.replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
+      if (uCutFocus.w > 0.0) {
+        vec3 cutA = uCutFocus.xyz - uCutCam;
+        float cutD = length(cutA);
+        vec3 cutDir = cutA / cutD;
+        vec3 cutV = vCutW - uCutCam;
+        float cutT = dot(cutV, cutDir);
+        // 只挖玩家身前（靠镜头一侧）的部分；玩家身后的墙保留
+        if (cutT < cutD - 1.5) {
+          float cutR = uCutFocus.w * cutT / cutD;
+          float cutPerp = length(cutV - cutDir * cutT);
+          vec2 cutG = floor(gl_FragCoord.xy);
+          float cutN = fract(52.9829189 * fract(dot(cutG, vec2(0.06711056, 0.00583715))));
+          if (cutPerp < cutR * (0.72 + 0.28 * cutN)) discard;
+        }
+      }`)
+  }
+  m.customProgramCacheKey = () => prevKey() + '|cut'
+  return m
 }
 
 const NOISE = /* glsl */ `
