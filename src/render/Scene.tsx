@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useMemo, useRef, useSyncExternalStore } from 'react'
+import { Component, Suspense, useEffect, useMemo, useRef, useSyncExternalStore, type ReactNode } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
 import { Environment, PerformanceMonitor } from '@react-three/drei'
 import { Bloom, ChromaticAberration, EffectComposer, N8AO, Noise, SMAA, ToneMapping, Vignette } from '@react-three/postprocessing'
@@ -204,7 +204,8 @@ export function Scene() {
           {!off('blood') && <Blood />}
           <Suspense fallback={null}><Enemies /></Suspense>
           <Suspense fallback={null}><Player /></Suspense>
-          <Boss />
+          {/* Boss 素材加载失败时退回方块机甲 */}
+          <AssetBoundary fallback={<BossV1 />}><Suspense fallback={null}><Boss /></Suspense></AssetBoundary>
         </>
       )}
       {!off('fx') && <Effects />}
@@ -212,6 +213,13 @@ export function Scene() {
       {quality === 'high' && !off('post') && <PostFX demo={demo} key={style} />}
     </>
   )
+}
+
+class AssetBoundary extends Component<{ fallback: ReactNode; children: ReactNode }, { failed: boolean }> {
+  state = { failed: false }
+  static getDerivedStateFromError() { return { failed: true } }
+  componentDidCatch(e: unknown) { console.warn('[asset] 载入失败，使用备用模型', e) }
+  render() { return this.state.failed ? this.props.fallback : this.props.children }
 }
 
 function useQuality() {

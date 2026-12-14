@@ -9,6 +9,7 @@ import { MeshoptSimplifier } from 'meshoptimizer'
 import sharp from 'sharp'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { existsSync } from 'node:fs'
 import { loadFBX, textureBytes } from './_fbxnode.mjs'
 
 const SRC = 'assets-src/mixamo'
@@ -43,6 +44,15 @@ const CHARS = {
       jump: ['Mutant Jump Attack', 0], roar: ['Mutant Roaring', 0], flex: ['Mutant Flexing Muscles', 0], die: ['Mutant Dying', 0, 1],
     },
   },
+  // Boss「净化者 · 零号」：重甲角色，运行时放大约 3.4 倍
+  boss: {
+    height: 2.4, keep: 0.35, slot: 2048,
+    clips: {
+      walk: ['Mutant Walking', 1], idle: ['Mutant Breathing Idle', 1], slam: ['Standing Melee Attack Downward', 0],
+      flex: ['Mutant Flexing Muscles', 0], roar: ['Mutant Roaring', 0], run: ['Mutant Run', 1],
+      stun: ['Stunned', 1], kneel: ['Defeated|Kneeling Idle', 0, 0, 1],
+    },
+  },
 }
 const ATTACH = { hips: 'Hips', spine: 'Spine2', head: 'Head', handR: 'RightHand', handL: 'LeftHand', footR: 'RightFoot', footL: 'LeftFoot', foreR: 'RightForeArm', foreL: 'LeftForeArm' }
 
@@ -51,10 +61,19 @@ const strip = (n) => n.replace(/^mixamorig\d*:?/, '')
 async function build(name) {
   const C = CHARS[name]
   const dir = join(SRC, name)
-  const keys = Object.keys(C.clips)
+  // 第 4 项为 1 的片段可缺省：文件不存在就跳过，运行时用替代动作
+  const keys = Object.keys(C.clips).filter((k) => {
+    const ok = C.clips[k][0].split('|').some((n) => existsSync(join(dir, n + '.fbx')))
+    if (!ok && C.clips[k][3]) { console.warn(`  跳过缺失的可选动画 ${k}（${C.clips[k][0]}）`); return false }
+    return true
+  })
   console.log(`\n[${name}] 读取 ${keys.length} 个动画`)
   const loaded = {}
-  for (const k of keys) loaded[k] = await loadFBX(join(dir, C.clips[k][0] + '.fbx'))
+  for (const k of keys) {
+    const names = C.clips[k][0].split('|')
+    const file = names.map((n) => join(dir, n + '.fbx')).find((f) => existsSync(f)) ?? join(dir, names[0] + '.fbx')
+    loaded[k] = await loadFBX(file)
+  }
   const ref = loaded[keys[0]]
   ref.updateMatrixWorld(true)
 

@@ -75,3 +75,27 @@ Boss 是机甲，Mixamo 没有合适的，**不用下载**。我直接把现在�
 ---
 
 下载完告诉我一声就行，不需要按顺序；先下完士兵那组我就能先接敌人。
+
+---
+
+## 五、Boss「净化者 · 零号」 → 文件夹 `assets-src\mixamo\boss\`
+
+**角色：`Exo Gray`**（灰色重型外骨骼装甲）。搜不到的话换任意一个**全身重甲、科幻风**的角色（如 `Alien Soldier`），只要别和猎杀者的 Vanguard 撞脸就行。
+
+下载设置和之前一样**全部默认**（FBX Binary、With Skin、30、none）。每个动画下载前，左侧先选中这个 Boss 角色。
+不需要单独下载角色本体：动画带皮肤，第一个文件就是模型。
+
+游戏里会把它放大到约 8 米高，再在骨骼上挂巨锤、护盾臂、肩部导弹舱和胸口反应堆。
+
+| # | 动画（搜索关键字） | 用在哪 | 保存的文件名 |
+|---|---|---|---|
+| 1 | Mutant Walking | 追击（沉重步伐） | Mutant Walking.fbx |
+| 2 | Mutant Breathing Idle | 待机 | Mutant Breathing Idle.fbx |
+| 3 | Standing Melee Attack Downward | 巨锤砸地 | Standing Melee Attack Downward.fbx |
+| 4 | Mutant Flexing Muscles | 胸口光束 | Mutant Flexing Muscles.fbx |
+| 5 | Mutant Roaring | 导弹齐射 / 召唤增援 / 狂暴 | Mutant Roaring.fbx |
+| 6 | Mutant Run | 冲撞 | Mutant Run.fbx |
+| 7 | Stunned | 眩晕 | Stunned.fbx |
+| 8 | Defeated（跪地；搜不到就用 Kneeling Idle） | 处决时跪地等待被吞噬 | Defeated.fbx 或 Kneeling Idle.fbx |
+
+文件名保持 Mixamo 默认即可。
