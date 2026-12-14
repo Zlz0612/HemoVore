@@ -16,7 +16,8 @@ const UP = new THREE.Vector3(0, 1, 0)
 function Drops() {
   const ref = useRef<THREE.InstancedMesh>(null!)
   const geo = useMemo(() => new THREE.IcosahedronGeometry(1, 1), [])
-  const mat = useMemo(() => new THREE.MeshStandardMaterial({ color: '#5c0009', roughness: 0.12, metalness: 0.3, emissive: '#3d0006', emissiveIntensity: 0.9 }), [])
+  // 写实血滴：不自发光，靠清漆层反射路灯和环境光
+  const mat = useMemo(() => new THREE.MeshPhysicalMaterial({ color: '#3c0207', roughness: 0.18, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.03, sheen: 0.4, sheenColor: new THREE.Color('#ff2030') }), [])
   useFrame(() => {
     const m = ref.current
     let n = 0
@@ -108,8 +109,8 @@ function Mist() {
       const k = l / mist.max[i]
       pos.array[n * 3] = mist.px[i]; pos.array[n * 3 + 1] = mist.py[i]; pos.array[n * 3 + 2] = mist.pz[i]
       size.array[n] = mist.size[i] * (1 + (1 - k) * 1.6)
-      alpha.array[n] = k * k * 0.55
-      color.array[n * 3] = 0.2 + (i % 5) * 0.012; color.array[n * 3 + 1] = 0.004; color.array[n * 3 + 2] = 0.012
+      alpha.array[n] = k * k * 0.7
+      color.array[n * 3] = 0.11 + (i % 5) * 0.01; color.array[n * 3 + 1] = 0.006; color.array[n * 3 + 2] = 0.008
       n++
     }
     g.setDrawRange(0, n)

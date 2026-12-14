@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react'
+import { Suspense, useEffect, useMemo, useRef, useSyncExternalStore } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
-import { PerformanceMonitor } from '@react-three/drei'
-import { Bloom, ChromaticAberration, EffectComposer, ToneMapping, Vignette } from '@react-three/postprocessing'
+import { Environment, PerformanceMonitor } from '@react-three/drei'
+import { Bloom, ChromaticAberration, EffectComposer, N8AO, Noise, SMAA, ToneMapping, Vignette } from '@react-three/postprocessing'
 import { BlendFunction, ToneMappingMode, type ChromaticAberrationEffect } from 'postprocessing'
 import * as THREE from 'three'
 import { world, step } from '../game/world'
@@ -11,6 +11,7 @@ import { store } from '../game/store'
 import { LEVELS } from '../game/config'
 import { clamp, damp } from '../game/math'
 import { shared } from './materials'
+import { HDRI_URL } from './realMaterials'
 import { City } from './City'
 import { Player } from './Player'
 import { Enemies } from './Enemies'
@@ -21,6 +22,7 @@ import { WorldOverlay } from './WorldOverlay'
 
 const DBG = new URLSearchParams(location.search)
 const off = (k: string) => DBG.has('no' + k)
+const NEAR = DBG.has('near') ? 0.32 : 1 // 调试：?near 拉近镜头看模型细节
 const ray = new THREE.Raycaster()
 const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -1)
 const hitP = new THREE.Vector3()
@@ -60,6 +62,7 @@ function GameLoop() {
       const boss = world.boss.active ? 5 : 0
       let dist = 17 + s * 4.5 + boss - world.zoomPunch * 3
       if (p.devourT >= 0) dist *= p.devourBoss ? 0.8 : 0.85
+      dist *= NEAR
       const lx = clamp((world.aimX - p.x) * 0.18, -5, 5)
       const lz = clamp((world.aimZ - p.z) * 0.18, -4.5, 4.5)
       look.set(p.x + lx, 1 + s * 0.4, p.z + lz)
@@ -82,6 +85,33 @@ function GameLoop() {
   return null
 }
 
+// 主光（月光/城市天光）：带阴影，阴影相机跟随玩家，只覆盖镜头附近
+const SUN_OFF = new THREE.Vector3(-22, 40, 16)
+function MoonLight({ color, shadows }: { color: string; shadows: boolean }) {
+  const ref = useRef<THREE.DirectionalLight>(null!)
+  useEffect(() => {
+    const l = ref.current
+    const c = l.shadow.camera
+    c.left = -34; c.right = 34; c.top = 34; c.bottom = -34; c.near = 5; c.far = 110
+    c.updateProjectionMatrix()
+    l.shadow.mapSize.set(2048, 2048)
+    l.shadow.bias = -0.0004
+    l.shadow.normalBias = 0.04
+  }, [])
+  useFrame((st) => {
+    const l = ref.current
+    const p = world.phase === 'title' ? { x: 0, z: 0 } : world.player
+    // 对齐阴影贴图像素，防止移动时阴影边缘闪烁
+    const snap = 68 / 2048
+    const x = Math.round(p.x / snap) * snap, z = Math.round(p.z / snap) * snap
+    l.position.set(x + SUN_OFF.x, SUN_OFF.y, z + SUN_OFF.z)
+    l.target.position.set(x, 0, z)
+    l.target.updateMatrixWorld()
+    if (st.gl.shadowMap.enabled !== shadows) st.gl.shadowMap.enabled = shadows
+  })
+  return <directionalLight ref={ref} color={color} intensity={0.75} castShadow={shadows} />
+}
+
 function PostFX() {
   const ca = useRef<ChromaticAberrationEffect>(null!)
   const st = useRef({ v: 0, lastHurt: 0 })
@@ -97,10 +127,13 @@ function PostFX() {
   const offset = useMemo(() => new THREE.Vector2(0.0006, 0.0004), [])
   return (
     <EffectComposer multisampling={0} enableNormalPass={false}>
-      <Bloom mipmapBlur intensity={1.05} luminanceThreshold={0.9} luminanceSmoothing={0.25} radius={0.72} />
+      <N8AO aoRadius={1.6} intensity={2.2} distanceFalloff={0.6} quality="performance" halfRes />
+      <SMAA />
+      <Bloom mipmapBlur intensity={0.7} luminanceThreshold={1.0} luminanceSmoothing={0.3} radius={0.65} />
       <ChromaticAberration ref={ca} offset={offset} radialModulation modulationOffset={0.25} blendFunction={BlendFunction.NORMAL} />
-      <Vignette darkness={0.5} offset={0.28} />
+      <Vignette darkness={0.55} offset={0.25} />
       <ToneMapping mode={ToneMappingMode.ACES_FILMIC} />
+      <Noise premultiply opacity={0.35} />
     </EffectComposer>
   )
 }
@@ -122,16 +155,18 @@ export function Scene() {
       />}
       <color attach="background" args={[A.bg]} />
       <fogExp2 attach="fog" args={[A.fog, A.fogD]} key={A.fog} />
-      <hemisphereLight args={[A.sky, A.ground, 4.4]} key={A.sky} />
-      <directionalLight color={A.key} intensity={4.2} position={[-30, 50, 25]} />
-      <directionalLight color={A.rim} intensity={0.9} position={[30, 20, -40]} />
-      <ambientLight intensity={0.65} />
+      <Suspense fallback={null}>
+        <Environment files={HDRI_URL} environmentIntensity={0.3} environmentRotation={[0, 0.9, 0]} />
+      </Suspense>
+      <hemisphereLight args={[A.sky, A.ground, 0.22]} key={A.sky} />
+      <MoonLight color={A.key} shadows={quality === 'high'} />
+      <directionalLight color={A.rim} intensity={0.45} position={[30, 20, -40]} />
       <GameLoop />
       {!off('city') && <City />}
       {!off('blood') && <Blood />}
       {!off('fx') && <Effects />}
-      <Enemies />
-      <Player />
+      <Suspense fallback={null}><Enemies /></Suspense>
+      <Suspense fallback={null}><Player /></Suspense>
       <Boss />
       <WorldOverlay />
       {quality === 'high' && !off('post') && <PostFX />}

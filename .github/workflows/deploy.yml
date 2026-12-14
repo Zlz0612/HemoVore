@@ -25,6 +25,18 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
+      # 第一版（风格化）demo 固定保留在 /v1/ 子路径
+      - uses: actions/checkout@v4
+        with:
+          ref: v1-stylized
+          path: v1src
+      - name: Build v1 (stylized)
+        working-directory: v1src
+        run: |
+          npm ci
+          npm run build
+          mkdir -p ../dist/v1
+          cp -r dist/. ../dist/v1/
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist

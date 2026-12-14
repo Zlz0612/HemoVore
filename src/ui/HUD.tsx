@@ -269,9 +269,10 @@ function Title() {
           <div><b>WASD</b> 移动</div><div><b>左键</b> 连击</div><div><b>右键</b> 血矛</div>
           <div><b>空格</b> 冲刺</div><div><b>F</b> 吞噬</div><div><b>Q</b> 血爆</div><div><b>Tab</b> 切换血刃</div>
         </div>
+        <a className="title-v1" href="./v1/">游玩第一版（风格化）→</a>
         {matchMedia('(pointer: coarse)').matches && <div className="title-warn">检测到触屏设备：本作需要键盘与鼠标操作，建议在电脑上游玩。</div>}
       </div>
-      <div className="credit">Web Demo · React Three Fiber · 全程序化美术与音效</div>
+      <div className="credit">Web Demo · React Three Fiber · 角色 Mixamo · 场景贴图 Poly Haven (CC0) · 程序化音效</div>
     </div>
   )
 }

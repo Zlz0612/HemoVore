@@ -1,3 +1,7 @@
 node_modules
 dist
 .claude/
+
+# 写实版原始素材（FBX、原始贴图）不进仓库
+assets-src/mixamo/**
+assets-src/polyhaven/**

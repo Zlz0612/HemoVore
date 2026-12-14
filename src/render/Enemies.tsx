@@ -1,183 +1,261 @@
-// 敌人：每个身体部位一个 InstancedMesh，所有敌人 + 尸体共享 → 每部位 1 次 draw call
-import { useMemo, useRef } from 'react'
+// 敌人（写实版）：Mixamo 角色 + 烘焙动画纹理，GPU 实例化蒙皮
+// 士兵模型：治安队员 / 枪手 / 自爆兵 / 重装处刑者（靠配色、缩放和装备区分）；猎杀者：Vanguard 重甲模型
+import { use, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
-import { ENEMIES } from '../game/config'
-import { world, type Enemy } from '../game/world'
+import { world, type Corpse, type Enemy } from '../game/world'
+import { AnimCtl, ctlAttach, findExtreme, loadChar, makeAnimGeometry, makeAnimMaterials, type CharAsset } from './anim/charAsset'
 
 const CAP = 64 + 48
 const _base = new THREE.Matrix4()
-const _local = new THREE.Matrix4()
-const _tmp = new THREE.Matrix4()
+const _att = new THREE.Matrix4()
 const _out = new THREE.Matrix4()
 const _q = new THREE.Quaternion()
 const _e = new THREE.Euler()
 const _p = new THREE.Vector3()
 const _s = new THREE.Vector3()
 const _c = new THREE.Color()
-const DEAD = new THREE.Color(0.16, 0.012, 0.012)
 
-type PartKey = 'torso' | 'head' | 'visor' | 'armL' | 'armR' | 'legL' | 'legR' | 'gun' | 'pack'
-interface Pose { torsoPitch: number; armL: number; armR: number; armLz: number; armRz: number; legL: number; legR: number; headPitch: number; weaponComp: number }
+type EType = Enemy['type']
+// 每种敌人的服装色调（乘在贴图上）
+const TINT: Record<EType, [number, number, number]> = {
+  thug: [0.72, 0.8, 1.0],
+  gunner: [0.92, 0.9, 0.72],
+  bomber: [1.0, 0.72, 0.5],
+  brute: [0.5, 0.52, 0.58],
+  hunter: [1, 1, 1],
+}
+const BLOODY = new THREE.Color(0.42, 0.1, 0.09)
 
-const GEOS: Record<PartKey, () => THREE.BufferGeometry> = {
-  torso: () => new THREE.BoxGeometry(0.56, 0.7, 0.34),
-  head: () => new THREE.BoxGeometry(0.34, 0.36, 0.36),
-  visor: () => new THREE.BoxGeometry(0.3, 0.075, 0.05),
-  armL: () => new THREE.BoxGeometry(0.17, 0.66, 0.17).translate(0, -0.33, 0),
-  armR: () => new THREE.BoxGeometry(0.17, 0.66, 0.17).translate(0, -0.33, 0),
-  legL: () => new THREE.BoxGeometry(0.21, 0.82, 0.23).translate(0, -0.41, 0),
-  legR: () => new THREE.BoxGeometry(0.21, 0.82, 0.23).translate(0, -0.41, 0),
-  gun: () => new THREE.BoxGeometry(0.1, 0.14, 0.8).translate(0, 0, 0.28),
-  pack: () => new THREE.BoxGeometry(0.46, 0.5, 0.18),
+interface St { ctl: AnimCtl; state: string; entryT: number; age: number; seen: number; hit: string; die: string }
+let frameNo = 0
+
+/** 各攻击片段的出手时间（秒），按手部骨骼极值自动推算 */
+function hitTimes(a: CharAsset) {
+  const h: Record<string, number> = {}
+  if (a.clips.punch) h.punch = findExtreme(a, 'punch', 'handR', 2, 1, 0, 0.45)
+  if (a.clips.smash) h.smash = findExtreme(a, 'smash', 'handR', 1, -1, 0.2, 0.8)
+  if (a.clips.throw) h.throw = findExtreme(a, 'throw', 'handR', 2, 1, 0.2, 0.9)
+  return h
 }
 
-function poseFor(e: Enemy, t: number, out: Pose) {
-  const walkAmp = Math.min(1, e.moveSpd / 3.5)
-  const w = Math.sin(e.walk * 2.2)
-  out.torsoPitch = 0.08 * walkAmp; out.headPitch = 0; out.armLz = 0.08; out.armRz = -0.08
-  out.legL = w * 0.75 * walkAmp; out.legR = -w * 0.75 * walkAmp
-  out.armL = -w * 0.6 * walkAmp; out.armR = w * 0.6 * walkAmp
-  out.weaponComp = 0.3
-  const ranged = e.type === 'gunner' || e.type === 'hunter'
-  if (ranged) { out.armR = -1.45; out.armL = -1.25; out.armLz = -0.4; out.weaponComp = 1 }
+function pick(a: CharAsset, ...keys: string[]) {
+  for (const k of keys) if (a.clips[k]) return k
+  return Object.keys(a.clips)[0]
+}
+
+function drive(e: Enemy, st: St, a: CharAsset, H: Record<string, number>, dt: number) {
+  const ctl = st.ctl
+  if (e.state !== st.state) { st.state = e.state; st.entryT = Math.max(e.t, 0.05); st.age = 0 } else st.age += dt
+  const prog = Math.min(1, Math.max(0, 1 - e.t / st.entryT))
+  const ranged = e.type === 'gunner'
+  const set = (key: string, time: number, fade = 0.12) => { ctl.play(key, time, fade); ctl.time = time }
+
   switch (e.state) {
-    case 'windup':
-      if (e.type === 'thug') { out.armR = 2.6 * e.attackAnim; out.torsoPitch = -0.15 * e.attackAnim }
-      if (e.type === 'brute') { out.armR = out.armL = 2.9 * e.attackAnim; out.torsoPitch = -0.25 * e.attackAnim }
-      if (ranged) { out.armR = -1.57; out.armL = -1.4 }
-      break
-    case 'recover':
-      if (e.type === 'thug' && e.t > 0.25) out.armR = -1.3
-      if (e.type === 'brute' && e.t > 0.4) { out.armR = out.armL = -1.0; out.torsoPitch = 0.45 }
-      break
-    case 'chargeWind': out.torsoPitch = 0.5 * e.attackAnim; out.armL = out.armR = 0.6; break
-    case 'charge': out.torsoPitch = 0.6; out.armL = out.armR = 0.9; out.legL = w * 1.2; out.legR = -w * 1.2; break
-    case 'stagger': out.torsoPitch = -0.35; out.headPitch = -0.4; out.armL = 0.6; out.armR = 0.5; out.armLz = 0.6; out.armRz = -0.6; break
-    case 'stun': out.torsoPitch = 0.4 + Math.sin(t * 6) * 0.1; out.headPitch = 0.5; out.armL = out.armR = 0.2; break
-    case 'grabbed': {
-      const f = Math.sin(t * 34 + e.id)
-      out.armL = -2 + f * 0.8; out.armR = -2 - f * 0.8; out.legL = f * 0.9; out.legR = -f * 0.9; out.armLz = 0.5; out.armRz = -0.5; out.headPitch = -0.6; out.torsoPitch = -0.3
+    case 'windup': {
+      const key = e.type === 'brute' ? 'smash' : e.type === 'thug' ? 'punch' : e.type === 'hunter' ? 'throw' : ''
+      if (key && a.clips[key]) {
+        const hit = H[key] ?? a.clips[key].dur * 0.4
+        const W = Math.min(hit, e.type === 'brute' ? 0.9 : 0.5)
+        set(key, hit - (1 - prog) * W, 0.1)
+      } else set(pick(a, 'fire', 'idle'), 0.02, 0.1) // 枪手：举枪瞄准
+      return
+    }
+    case 'recover': {
+      // 出手之后：把攻击片段自然播完；枪手播放后坐力
+      const k = ctl.key
+      if ((k === 'punch' || k === 'smash' || k === 'throw') && st.age < 0.9) { ctl.advance(dt, 1.2); return }
+      if (ranged && st.age < 0.3) { ctl.play(pick(a, 'fire'), 0.05, 0.05); ctl.advance(dt); return }
       break
     }
-    case 'drop': out.armL = out.armR = -2.5; out.armLz = 0.8; out.armRz = -0.8; out.legL = 0.5; out.legR = -0.3; break
-    case 'dodge': out.torsoPitch = -0.3; break
+    case 'chargeWind': set(pick(a, 'smash', 'idle'), 0.05 + prog * 0.15, 0.2); return
+    case 'charge': ctl.play(pick(a, 'sprint', 'run')); ctl.advance(dt, 1.5); return
+    case 'stagger': if (ctl.play(pick(a, 'hit'), 0.1, 0.06)) ctl.time = 0.1; ctl.advance(dt, 1.8); return
+    case 'stun': ctl.play(pick(a, 'stun', 'dizzy'), 0, 0.2); ctl.advance(dt); return
+    case 'grabbed': ctl.play(pick(a, 'fall'), 0, 0.1); ctl.advance(dt, 2.2); return
+    case 'drop': ctl.play(pick(a, 'fall'), 0.5, 0.1); ctl.advance(dt, 1.4); return
+    case 'dodge': if (ctl.play(e.strafe > 0 ? pick(a, 'dodgeR') : pick(a, 'dodgeL'), 0.05, 0.06)) ctl.time = 0.05; ctl.advance(dt, 1.7); return
+    case 'lungeWind': set(pick(a, 'punch', 'idle'), 0.02, 0.15); return
+    case 'lunge': ctl.play(pick(a, 'sprint', 'run'), 0, 0.08); ctl.advance(dt, 1.6); return
+    case 'fuse': ctl.play(pick(a, 'dizzy', 'stun'), 0, 0.15); ctl.advance(dt, 2.6); return
+    case 'shoot': ctl.play(pick(a, 'fire'), 0, 0.08); ctl.advance(dt); return
   }
+  // 移动：按速度选片段、调播放速率；后退时倒放
+  const mv = e.moveSpd
+  if (mv < 0.35) { ctl.play(pick(a, 'idle', 'run'), 0, 0.25); ctl.advance(dt, a.clips.idle ? 1 : 0.2); return }
+  const fwd = (Math.sin(e.yaw) * e.vx + Math.cos(e.yaw) * e.vz) / mv
+  const sprint = mv > 5.6 && a.clips.sprint
+  const key = ranged ? pick(a, 'rifleRun', 'run') : sprint ? 'sprint' : 'run'
+  ctl.play(key, ctl.time, 0.2)
+  const natural = key === 'sprint' ? 6.2 : 3.9
+  ctl.advance(dt, Math.min(1.8, Math.max(0.55, mv / natural)) * (fwd < -0.35 ? -1 : 1))
 }
 
-const CORPSE_POSE: Pose = { torsoPitch: 0, armL: -2.6, armR: -2.2, armLz: 0.6, armRz: -0.5, legL: 0.25, legR: -0.2, headPitch: 0.4, weaponComp: 0 }
+// ───────── 装备（程序化，挂在骨骼上） ─────────
+function mergedGeo(parts: [THREE.BufferGeometry, [number, number, number], [number, number, number]?][]) {
+  const geos = parts.map(([g, p, r]) => {
+    const m = new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(...(r ?? [0, 0, 0])))
+    m.setPosition(...p)
+    return g.toNonIndexed().applyMatrix4(m)
+  })
+  const n = geos.reduce((s, g) => s + g.attributes.position.count, 0)
+  const pos = new Float32Array(n * 3), nrm = new Float32Array(n * 3)
+  let o = 0
+  for (const g of geos) { pos.set(g.attributes.position.array as Float32Array, o * 3); nrm.set(g.attributes.normal.array as Float32Array, o * 3); o += g.attributes.position.count }
+  const out = new THREE.BufferGeometry()
+  out.setAttribute('position', new THREE.BufferAttribute(pos, 3))
+  out.setAttribute('normal', new THREE.BufferAttribute(nrm, 3))
+  return out
+}
+// 约定：道具局部坐标里 +Y 沿手指方向，+Z 为手背→掌心外侧（握持方向在下方 PROP_GRIP 里校正）
+const PROPS = {
+  rifle: () => mergedGeo([
+    [new THREE.BoxGeometry(0.06, 0.13, 0.42), [0, 0, 0.12]],
+    [new THREE.CylinderGeometry(0.016, 0.016, 0.36, 8), [0, 0.03, 0.5], [Math.PI / 2, 0, 0]],
+    [new THREE.BoxGeometry(0.05, 0.16, 0.06), [0, -0.12, 0.16], [0.25, 0, 0]],
+    [new THREE.BoxGeometry(0.05, 0.11, 0.22), [0, -0.02, -0.2]],
+    [new THREE.BoxGeometry(0.035, 0.05, 0.16), [0, 0.09, 0.12]],
+  ]),
+  baton: () => mergedGeo([[new THREE.CylinderGeometry(0.022, 0.026, 0.62, 8), [0, 0, 0.22], [Math.PI / 2, 0, 0]]]),
+  hammer: () => mergedGeo([
+    [new THREE.CylinderGeometry(0.03, 0.035, 1.2, 8), [0, 0, 0.3], [Math.PI / 2, 0, 0]],
+    [new THREE.BoxGeometry(0.2, 0.22, 0.42), [0, 0, 0.86], [0, Math.PI / 2, 0]],
+  ]),
+  vest: () => mergedGeo([
+    [new THREE.BoxGeometry(0.4, 0.34, 0.08), [0, 0, 0.16]],
+    [new THREE.CylinderGeometry(0.035, 0.035, 0.26, 8), [-0.12, 0, 0.22]],
+    [new THREE.CylinderGeometry(0.035, 0.035, 0.26, 8), [0, 0, 0.22]],
+    [new THREE.CylinderGeometry(0.035, 0.035, 0.26, 8), [0.12, 0, 0.22]],
+  ]),
+}
+type PropKey = keyof typeof PROPS
+// 握持校正：把道具 +Z（枪口方向）转到手掌朝前的方向
+const PROP_GRIP: Record<PropKey, THREE.Matrix4> = {
+  rifle: new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(Math.PI / 2, 0, 0)).setPosition(0, 0.08, 0.03),
+  baton: new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(Math.PI / 2, 0, 0)).setPosition(0, 0.08, 0.02),
+  hammer: new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(Math.PI / 2, 0, 0)).setPosition(0, 0.08, 0.02),
+  vest: new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(0, 0, 0)),
+}
+const PROP_OF: Partial<Record<EType, [PropKey, string]>> = {
+  gunner: ['rifle', 'handR'], thug: ['baton', 'handR'], brute: ['hammer', 'handR'], bomber: ['vest', 'spine'],
+}
+
+function useCrowd(a: CharAsset) {
+  return useMemo(() => {
+    const { geometry, poseA, poseB } = makeAnimGeometry(a, CAP)
+    const { material, depth } = makeAnimMaterials(a, { roughness: 0.8 })
+    return { geometry, poseA, poseB, material, depth, H: hitTimes(a) }
+  }, [a])
+}
 
 export function Enemies() {
-  const refs = useRef<Partial<Record<PartKey, THREE.InstancedMesh>>>({})
-  const geos = useMemo(() => Object.fromEntries((Object.keys(GEOS) as PartKey[]).map((k) => [k, GEOS[k]()])) as Record<PartKey, THREE.BufferGeometry>, [])
-  const mats = useMemo(() => ({
-    body: (() => {
-      // 轮廓光：让小怪在暗色街道上清晰可辨
-      const m = new THREE.MeshStandardMaterial({ roughness: 0.6, metalness: 0.15 })
-      m.onBeforeCompile = (sh) => {
-        sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-          float rim = pow(1.0 - clamp(dot(normalize(normal), normalize(vViewPosition)), 0.0, 1.0), 2.2);
-          totalEmissiveRadiance += diffuseColor.rgb * 0.18 + (diffuseColor.rgb * 1.1 + vec3(0.08, 0.1, 0.16)) * rim;`)
-      }
-      return m
-    })(),
-    visor: new THREE.MeshBasicMaterial({ toneMapped: false }),
-  }), [])
-  const pose = useMemo<Pose>(() => ({ ...CORPSE_POSE }), [])
+  const soldier = use(loadChar('soldier'))
+  const hunter = use(loadChar('hunter'))
+  const S = useCrowd(soldier)
+  const Hn = useCrowd(hunter)
+  const sRef = useRef<THREE.InstancedMesh>(null!)
+  const hRef = useRef<THREE.InstancedMesh>(null!)
+  const propRefs = useRef<Partial<Record<PropKey, THREE.InstancedMesh>>>({})
+  const propGeos = useMemo(() => Object.fromEntries((Object.keys(PROPS) as PropKey[]).map((k) => [k, PROPS[k]()])) as Record<PropKey, THREE.BufferGeometry>, [])
+  const propMat = useMemo(() => new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.45, metalness: 0.7 }), [])
+  const states = useMemo(() => new WeakMap<object, St>(), [])
 
-  useFrame(() => {
-    const r = refs.current as Record<PartKey, THREE.InstancedMesh>
-    let n = 0
+  useFrame((_, rdt) => {
+    frameNo++
+    const dt = Math.min(rdt, 0.1) * (world.hitstop > 0 ? 0.05 : 1) * (world.slowT > 0 ? 0.35 : 1)
+    const sm = sRef.current, hm = hRef.current
+    let ns = 0, nh = 0
+    const pc: Record<PropKey, number> = { rifle: 0, baton: 0, hammer: 0, vest: 0 }
     const t = world.time
 
-    const emit = (key: PartKey, pivot: [number, number, number], rotX: number, rotZ: number, scl: [number, number, number], col: THREE.Color, child?: (m: THREE.Matrix4) => void) => {
-      _e.set(rotX, 0, rotZ)
-      _q.setFromEuler(_e)
-      _local.compose(_p.set(pivot[0], pivot[1], pivot[2]), _q, _s.set(scl[0], scl[1], scl[2]))
-      _out.multiplyMatrices(_base, _local)
-      if (child) child(_out)
-      r[key].setMatrixAt(n, _out)
-      r[key].setColorAt(n, col)
+    const stOf = (o: object, dieSeed: number) => {
+      let st = states.get(o)
+      if (!st || st.seen !== frameNo - 1) {
+        // 新出现（对象池复用）→ 重置动画
+        const dies = ['die3', 'die3', 'die1', 'die2']
+        st = st ?? { ctl: new AnimCtl(), state: '', entryT: 1, age: 0, seen: 0, hit: '', die: '' }
+        st.ctl.reset(); st.state = ''; st.die = dies[dieSeed % dies.length]
+        states.set(o, st)
+      }
+      st.seen = frameNo
+      return st
     }
 
-    const draw = (type: Enemy['type'], ps: Pose, flash: number, dead: boolean, weaponOn: boolean) => {
-      const def = ENEMIES[type]
-      const tw = def.torsoW
-      const [br, bg, bb] = def.body
-      const fl = flash > 0 ? 1 : 0
-      const tint = (k: number) => {
-        _c.setRGB(br * k, bg * k, bb * k)
-        if (dead) _c.lerp(DEAD, 0.45)
-        if (fl) _c.setRGB(_c.r + 1.1, _c.g + 0.12, _c.b + 0.12)
-        return _c
+    const emit = (type: EType, st: St, flash: number, dead: boolean, scale: number) => {
+      const isH = type === 'hunter'
+      const a = isH ? hunter : soldier
+      const C = isH ? Hn : S
+      const m = isH ? hm : sm
+      const i = isH ? nh++ : ns++
+      m.setMatrixAt(i, _base)
+      const [r, g, b] = TINT[type]
+      _c.setRGB(r, g, b)
+      if (dead) _c.lerp(BLOODY, 0.5)
+      m.setColorAt(i, _c)
+      st.ctl.write(a, i, C.poseA, C.poseB, flash > 0 ? 1 : 0)
+      // 装备
+      const pr = PROP_OF[type]
+      if (pr && !(dead && pr[0] !== 'vest')) {
+        const [pk, bone] = pr
+        ctlAttach(a, st.ctl, bone, _att)
+        _out.multiplyMatrices(_base, _att).multiply(PROP_GRIP[pk])
+        const pm = propRefs.current[pk]!
+        const j = pc[pk]++
+        pm.setMatrixAt(j, _out)
+        if (pk === 'vest') {
+          const blink = Math.sin(t * (st.state === 'fuse' ? 30 : 5)) > 0.6 ? 1 : 0
+          pm.setColorAt(j, _c.setRGB(0.5 + blink * 4, 0.12 + blink * 0.3, 0.05))
+        } else pm.setColorAt(j, _c.setRGB(0.09, 0.09, 0.1))
       }
-      // 躯干
-      emit('torso', [0, 1.15, 0], ps.torsoPitch, 0, [tw, 1, 1], tint(1))
-      // 头部跟随躯干前倾
-      const lean = ps.torsoPitch
-      const hy = 1.15 + Math.cos(lean) * 0.53, hz = Math.sin(lean) * 0.53
-      emit('head', [0, hy, hz], lean + ps.headPitch, 0, [1, 1, 1], tint(0.75))
-      const ax = def.accent
-      _c.setRGB(ax[0], ax[1], ax[2])
-      if (dead) _c.multiplyScalar(0.06)
-      emit('visor', [0, hy + 0.03 * Math.cos(lean + ps.headPitch), hz + 0.18], lean + ps.headPitch, 0, [1, 1, 1], _c)
-      const sh = 1.15 + Math.cos(lean) * 0.31, sz = Math.sin(lean) * 0.31
-      emit('armL', [-0.37 * tw, sh, sz], ps.armL, ps.armLz, [1.05 * (type === 'brute' ? 1.35 : 1), 1, 1.05 * (type === 'brute' ? 1.35 : 1)], tint(0.95))
-      emit('armR', [0.37 * tw, sh, sz], ps.armR, ps.armRz, [1.05 * (type === 'brute' ? 1.35 : 1), 1, 1.05 * (type === 'brute' ? 1.35 : 1)], tint(0.95))
-      emit('legL', [-0.15 * tw, 0.82, 0], ps.legL, 0, [1, 1, 1], tint(0.6))
-      emit('legR', [0.15 * tw, 0.82, 0], ps.legR, 0, [1, 1, 1], tint(0.6))
-      emit('pack', [0, 1.2, -0.25], ps.torsoPitch, 0, type === 'brute' ? [1.4, 1.2, 1.6] : type === 'thug' ? [0, 0, 0] : [0.8, 0.8, 0.8], tint(0.5))
-      // 武器：挂在右手，部分抵消手臂旋转
-      const wscale: [number, number, number] = !weaponOn ? [0, 0, 0] : type === 'brute' ? [3.2, 2.6, 1.5] : type === 'thug' ? [0.6, 0.5, 0.9] : [1, 1, 1]
-      _c.setRGB(0.03, 0.03, 0.035)
-      if (fl) _c.setRGB(2, 0.6, 0.6)
-      emit('gun', [0.37 * tw, sh, sz], ps.armR, ps.armRz, [1, 1, 1], _c, (m) => {
-        _tmp.makeTranslation(0, -0.62, 0)
-        m.multiply(_tmp)
-        _tmp.makeRotationX(-ps.armR * ps.weaponComp)
-        m.multiply(_tmp)
-        _tmp.makeScale(wscale[0], wscale[1], wscale[2])
-        m.multiply(_tmp)
-      })
-      n++
+      void scale
     }
 
     for (const e of world.enemies) {
-      if (!e.active || n >= CAP) continue
-      poseFor(e, t, pose)
+      if (!e.active || ns + nh >= CAP) continue
+      const isH = e.type === 'hunter'
+      const st = stOf(e, e.id)
+      drive(e, st, isH ? hunter : soldier, isH ? Hn.H : S.H, dt)
       const s = e.def.scale
-      const wob = e.state === 'stun' ? Math.sin(t * 9) * 0.15 : 0
-      _e.set(0, e.yaw + wob, 0)
+      _e.set(0, e.yaw, 0)
       _q.setFromEuler(_e)
       _base.compose(_p.set(e.x, e.y, e.z), _q, _s.set(s, s, s))
-      draw(e.type, pose, e.flash, false, true)
+      emit(e.type, st, e.flash, false, s)
     }
-    for (const c of world.corpses) {
-      if (!c.active || n >= CAP) continue
+    for (const c of world.corpses as Corpse[]) {
+      if (!c.active || ns + nh >= CAP) continue
+      const a = c.type === 'hunter' ? hunter : soldier
+      const st = stOf(c, Math.floor(c.x * 7.3 + c.z * 3.1) & 7)
+      const die = a.clips[st.die] ? st.die : 'die1'
+      st.ctl.play(die, 0, 0.08)
+      st.ctl.time = Math.min(c.t * 1.25, a.clips[die].dur - 0.01)
+      st.ctl.advance(dt, 0)
       const s = c.scale
-      _e.set(c.pitch, c.yaw, 0, 'YXZ')
+      _e.set(0, c.yaw, 0)
       _q.setFromEuler(_e)
-      const lift = (-c.pitch / (Math.PI / 2)) * 0.17 * s
-      _base.compose(_p.set(c.x, c.y + lift, c.z), _q, _s.set(s, s, s))
-      draw(c.type, CORPSE_POSE, 0, true, false)
+      _base.compose(_p.set(c.x, c.y, c.z), _q, _s.set(s, s, s))
+      emit(c.type, st, 0, true, s)
     }
-    for (const k of Object.keys(r) as PartKey[]) {
-      const m = r[k]
+
+    for (const [m, n, C] of [[sm, ns, S], [hm, nh, Hn]] as const) {
       m.count = n
       m.instanceMatrix.needsUpdate = true
       if (m.instanceColor) m.instanceColor.needsUpdate = true
+      for (const at of [C.poseA, C.poseB]) { at.clearUpdateRanges(); at.addUpdateRange(0, n * 4); at.needsUpdate = true }
+    }
+    for (const k of Object.keys(pc) as PropKey[]) {
+      const pm = propRefs.current[k]!
+      pm.count = pc[k]
+      pm.instanceMatrix.needsUpdate = true
+      if (pm.instanceColor) pm.instanceColor.needsUpdate = true
     }
   }, -1)
 
   return (
     <>
-      {(Object.keys(GEOS) as PartKey[]).map((k) => (
-        <instancedMesh
-          key={k}
-          ref={(m) => { if (m) refs.current[k] = m }}
-          args={[geos[k], k === 'visor' ? mats.visor : mats.body, CAP]}
-          frustumCulled={false}
-        />
+      <instancedMesh ref={sRef} args={[S.geometry, S.material, CAP]} customDepthMaterial={S.depth} frustumCulled={false} castShadow receiveShadow />
+      <instancedMesh ref={hRef} args={[Hn.geometry, Hn.material, CAP]} customDepthMaterial={Hn.depth} frustumCulled={false} castShadow receiveShadow />
+      {(Object.keys(PROPS) as PropKey[]).map((k) => (
+        <instancedMesh key={k} ref={(m) => { if (m) propRefs.current[k] = m }} args={[propGeos[k], propMat, CAP]} frustumCulled={false} castShadow />
       ))}
     </>
   )

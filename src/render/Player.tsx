@@ -1,76 +1,57 @@
-// 主角：程序化血肉怪物。骨骼用 group 层级 + 程序动画，无需外部模型
-import { useMemo, useRef } from 'react'
+// 主角（写实版）：Mixamo Mutant + 烘焙动画；血刃 / 血爪 / 骨刺挂在骨骼上，血触手保留程序化
+import { use, useMemo, useRef, type RefObject } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { ATTACKS } from '../game/config'
 import { world } from '../game/world'
-import { damp, dampAngle, lerp, TAU } from '../game/math'
-import { makeBloodLiquid, shared } from './materials'
-
-type V3 = [number, number, number]
-interface Key { R: V3; L: V3; tw: number; cr: number; pitch: number }
-interface Anim { wind: Key; hit: Key; end: Key; spin?: boolean }
-
-const REST_R: V3 = [0, 0, -0.18], REST_L: V3 = [0, 0, 0.18]
-const K = (R: V3, L: V3, tw = 0, cr = 0, pitch = 0): Key => ({ R, L, tw, cr, pitch })
-const ANIMS: Record<'claw' | 'blade', Anim[]> = {
-  claw: [
-    { wind: K([0.4, 0, -1.4], [0.2, 0, 0.3], -0.55), hit: K([-1.45, 0, 0.55], [0.3, 0, 0.3], 0.45, 0.05, 0.15), end: K([-1.0, 0, 0.8], [0.2, 0, 0.3], 0.3) },
-    { wind: K([0.2, 0, -0.3], [0.4, 0, 1.4], 0.55), hit: K([0.3, 0, -0.3], [-1.45, 0, -0.55], -0.45, 0.05, 0.15), end: K([0.2, 0, -0.3], [-1.0, 0, -0.8], -0.3) },
-    { wind: K([-2.9, 0, -0.35], [-2.9, 0, 0.35], 0, -0.1, -0.25), hit: K([-0.6, 0, -0.25], [-0.6, 0, 0.25], 0, 0.42, 0.45), end: K([-0.5, 0, -0.3], [-0.5, 0, 0.3], 0, 0.3, 0.3) },
-  ],
-  blade: [
-    { wind: K([0.35, 0, -1.6], [0.2, 0, 0.4], -0.85), hit: K([-1.5, 0, 0.95], [0.4, 0, 0.4], 0.65, 0.12, 0.2), end: K([-1.1, 0, 1.1], [0.3, 0, 0.3], 0.5, 0.05) },
-    { wind: K([-1.35, 0, 1.1], [0.3, 0, 0.4], 0.75), hit: K([-1.2, 0, -1.4], [0.3, 0, 0.4], -0.7, 0.12, 0.2), end: K([-0.8, 0, -1.5], [0.2, 0, 0.3], -0.5, 0.05) },
-    { wind: K([-0.3, 0, -1.5], [-0.2, 0, 1.2], 0, 0.15), hit: K([-0.2, 0, -1.55], [-0.2, 0, 1.3], 0, 0.25, 0.1), end: K([-0.3, 0, -1.4], [-0.2, 0, 1.0], 0, 0.1), spin: true },
-  ],
-}
+import { damp, TAU } from '../game/math'
+import { makeBloodLiquid } from './materials'
+import { AnimCtl, ctlAttach, findExtreme, loadChar, makeAnimGeometry, makeAnimMaterials, type CharAsset } from './anim/charAsset'
 
 const ease = (x: number) => 1 - Math.pow(1 - x, 3)
 
-function makeFlesh() {
-  const boost = { value: 1 }
-  const m = new THREE.MeshStandardMaterial({ color: '#2c0d12', roughness: 0.38, metalness: 0.15, emissive: '#ff1022', emissiveIntensity: 1 })
-  m.onBeforeCompile = (sh) => {
-    sh.uniforms.uTime = shared.time
-    sh.uniforms.uBoost = boost
-    sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vObjPos;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvObjPos = position;')
-    sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', `#include <common>
-        varying vec3 vObjPos; uniform float uTime; uniform float uBoost;
-        float h3(vec3 p){ p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
-        float n3(vec3 x){ vec3 i = floor(x), f = fract(x); f = f*f*(3.-2.*f);
-          return mix(mix(mix(h3(i), h3(i+vec3(1,0,0)), f.x), mix(h3(i+vec3(0,1,0)), h3(i+vec3(1,1,0)), f.x), f.y),
-                     mix(mix(h3(i+vec3(0,0,1)), h3(i+vec3(1,0,1)), f.x), mix(h3(i+vec3(0,1,1)), h3(i+vec3(1,1,1)), f.x), f.y), f.z); }`)
-      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-        float vn = n3(vObjPos * 3.2 + vec3(0.0, -uTime * 0.5, 0.0));
-        float vein = 1.0 - abs(vn * 2.0 - 1.0);
-        vein = pow(vein, 14.0) * 1.3 + 0.04;
-        totalEmissiveRadiance *= vein * uBoost;`)
+interface AtkClip { key: string; start: number; hit: number; end: number }
+/** 每段攻击对应的片段区间：start → 出手帧 hit → end */
+function atkClips(a: CharAsset): Record<'claw' | 'blade', AtkClip[]> {
+  const seg = (key: string, hit: number, pre: number, post: number): AtkClip => ({ key, hit, start: Math.max(0, hit - pre), end: Math.min(a.clips[key].dur - 0.01, hit + post) })
+  const swipeR = findExtreme(a, 'swipe', 'handR', 2, 1, 0, 0.5)
+  const swipeL = findExtreme(a, 'swipe', 'handL', 2, 1, 0.35, 1)
+  const punch = findExtreme(a, 'punch', 'handR', 2, 1, 0, 0.8)
+  const jump = findExtreme(a, 'jump', 'handR', 1, -1, 0.3, 0.9)
+  return {
+    claw: [seg('swipe', swipeR, 0.45, 0.45), seg('swipe', swipeL, 0.45, 0.45), seg('jump', jump, 0.7, 0.6)],
+    blade: [seg('punch', punch, 0.4, 0.45), seg('swipe', swipeL, 0.45, 0.45), seg('swipe', swipeR, 0.5, 0.6)],
   }
-  return { m, boost }
 }
 
+// 道具握持：Mixamo 手骨 +Y 沿手指方向、+X 大致朝前。
+// 血刃：从手腕长出，指向前外侧，垂手时刀尖离地、挥砍时横扫
+const GRIP_BLADE = new THREE.Matrix4().compose(
+  new THREE.Vector3(0.03, 0.06, -0.02),
+  new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, -1, 0), new THREE.Vector3(0.55, 0.45, -0.6).normalize()), // 刀身方向：手背前方 + 外侧 + 少量沿手指
+  new THREE.Vector3(0.5, 0.5, 0.5),
+)
+const GRIP_CLAW = new THREE.Matrix4().makeRotationX(Math.PI).setPosition(0, 0.1, 0)
+const GRIP_SPIKES = new THREE.Matrix4()
+
 export function Player() {
+  const a = use(loadChar('mutant'))
   const root = useRef<THREE.Group>(null!)
-  const body = useRef<THREE.Group>(null!)
-  const head = useRef<THREE.Group>(null!)
-  const armR = useRef<THREE.Group>(null!)
-  const armL = useRef<THREE.Group>(null!)
-  const legR = useRef<THREE.Group>(null!)
-  const legL = useRef<THREE.Group>(null!)
+  const meshRef = useRef<THREE.InstancedMesh>(null!)
   const blade = useRef<THREE.Group>(null!)
-  const clawsR = useRef<THREE.Group>(null!)
+  const clawR = useRef<THREE.Group>(null!)
+  const clawL = useRef<THREE.Group>(null!)
   const spikes = useRef<THREE.Group>(null!)
   const tendrils = useRef<THREE.InstancedMesh>(null!)
   const light = useRef<THREE.PointLight>(null!)
-  const st = useRef({ twist: 0, crouch: 0, pitch: 0, aR: [...REST_R] as V3, aL: [...REST_L] as V3, vis: 1 })
+  const st = useRef({ vis: 1, spin: 0, deadT: 0, ctl: new AnimCtl() })
 
-  const flesh = useMemo(() => makeFlesh(), [])
-  const liquid = useMemo(() => makeBloodLiquid(2.2), [])
-  const eyeMat = useMemo(() => new THREE.MeshBasicMaterial({ color: new THREE.Color(6, 0.3, 0.2), toneMapped: false }), [])
+  const R = useMemo(() => {
+    const { geometry, poseA, poseB } = makeAnimGeometry(a, 1)
+    const { material, depth } = makeAnimMaterials(a, { roughness: 0.62, flashColor: '#ff2a1c' })
+    return { geometry, poseA, poseB, material, depth, atk: atkClips(a) }
+  }, [a])
+  const liquid = useMemo(() => makeBloodLiquid(1.6), [])
   const bladeGeo = useMemo(() => {
     const s = new THREE.Shape()
     s.moveTo(-0.1, 0)
@@ -84,91 +65,86 @@ export function Player() {
     return g
   }, [])
   const tendrilGeo = useMemo(() => new THREE.IcosahedronGeometry(1, 1), [])
-  const _m = useMemo(() => new THREE.Matrix4(), [])
-  const _v = useMemo(() => new THREE.Vector3(), [])
-  const _q = useMemo(() => new THREE.Quaternion(), [])
-  const _s = useMemo(() => new THREE.Vector3(), [])
+  const tmp = useMemo(() => ({ m: new THREE.Matrix4(), v: new THREE.Vector3(), q: new THREE.Quaternion(), s: new THREE.Vector3() }), [])
 
   useFrame((_, rdt) => {
     const p = world.player
-    const dt = Math.min(rdt, 1 / 20)
+    const dt = Math.min(rdt, 1 / 20) * (world.hitstop > 0 ? 0.08 : 1)
     const s = st.current
+    const ctl = s.ctl
     const t = world.time
+
+    // ── 选动画 ──
+    let flash = 0.02 + (p.blood / 100) * 0.05
+    let spinYaw = 0
+    if (p.dead) {
+      s.deadT += dt
+      ctl.play('die', 0, 0.12); ctl.time = Math.min(s.deadT, a.clips.die.dur - 0.01)
+      ctl.advance(dt, 0)
+    } else {
+      s.deadT = 0
+      if (p.devourT >= 0) { ctl.play('flex', 0.6, 0.1); ctl.advance(dt, 1.6); flash = 0.35 + Math.abs(Math.sin(t * 30)) * 0.3 }
+      else if (p.novaT >= 0) { ctl.play('roar', 0.9, 0.08); ctl.advance(dt, 1.8); flash = 0.6 }
+      else if (p.atkActive) {
+        const def = ATTACKS[p.form][p.atkStep]
+        const c = R.atk[p.form][p.atkStep]
+        const tt = p.atkT
+        const time = tt < def.hitAt
+          ? c.start + (c.hit - c.start) * Math.pow(tt / def.hitAt, 0.8)
+          : c.hit + (c.end - c.hit) * ease(Math.min(1, (tt - def.hitAt) / (def.dur - def.hitAt)))
+        // 同一片段的连续两段攻击：强制重新淡入，避免跳帧
+        if (ctl.key === c.key && Math.abs(ctl.time - time) > 0.3) { ctl.key = ''; }
+        ctl.play(c.key, time, 0.07)
+        ctl.time = time
+        ctl.advance(dt, 0)
+        if (p.form === 'blade' && p.atkStep === 2) spinYaw = -TAU * ease(Math.min(1, tt / def.dur))
+      } else if (p.dashT > 0) { ctl.play('run', ctl.time, 0.06); ctl.advance(dt, 2.4) }
+      else if (p.moveSpd > 0.5) { ctl.play('run', 0, 0.18); ctl.advance(dt, Math.min(1.7, Math.max(0.7, p.moveSpd / 6.5))) }
+      else { ctl.play('idle', 0, 0.3); ctl.advance(dt) }
+      if (p.hurtT > 0) flash = 1
+    }
+
+    // ── 根节点 ──
     root.current.position.set(p.x, 0, p.z)
-    root.current.rotation.y = p.yaw
-    s.vis = damp(s.vis, p.dead ? 0 : 1, 8, dt)
-    root.current.scale.setScalar(p.size * s.vis + 0.0001)
+    root.current.rotation.y = p.yaw + spinYaw
+    s.vis = damp(s.vis, p.dead && s.deadT > 2.5 ? 0 : 1, 3, dt)
+    root.current.scale.setScalar(p.size * (0.2 + 0.8 * s.vis) + 0.0001)
     root.current.visible = s.vis > 0.02
 
-    // ── 目标姿态 ──
-    let tR: V3 = [...REST_R] as V3, tL: V3 = [...REST_L] as V3
-    let tw = 0, cr = 0, pitch = 0
-    const walkAmp = Math.min(1, p.moveSpd / 6)
-    const w = Math.sin(p.walk * 1.6)
-    tR[0] = w * 0.55 * walkAmp; tL[0] = -w * 0.55 * walkAmp
-    pitch = 0.12 * walkAmp
-    let lungL = -w * 0.8 * walkAmp, lungR = w * 0.8 * walkAmp
-    let spinYaw = 0
+    const m = meshRef.current
+    m.setMatrixAt(0, tmp.m.identity())
+    m.count = 1
+    m.instanceMatrix.needsUpdate = true
+    ctl.write(a, 0, R.poseA, R.poseB, flash)
+    R.poseA.needsUpdate = true; R.poseB.needsUpdate = true
 
-    if (p.atkActive) {
-      const def = ATTACKS[p.form][p.atkStep]
-      const a = ANIMS[p.form][p.atkStep]
-      const tt = p.atkT
-      let from: Key, to: Key, k: number
-      if (tt < def.hitAt) {
-        const u = tt / def.hitAt
-        if (u < 0.45) { from = K(REST_R, REST_L); to = a.wind; k = ease(u / 0.45) }
-        else { from = a.wind; to = a.hit; k = Math.pow((u - 0.45) / 0.55, 0.6) }
-      } else { from = a.hit; to = a.end; k = ease(Math.min(1, (tt - def.hitAt) / (def.dur - def.hitAt))) }
-      for (let i = 0; i < 3; i++) { tR[i] = lerp(from.R[i], to.R[i], k); tL[i] = lerp(from.L[i], to.L[i], k) }
-      tw = lerp(from.tw, to.tw, k); cr = lerp(from.cr, to.cr, k); pitch = lerp(from.pitch, to.pitch, k)
-      if (a.spin) spinYaw = -TAU * ease(Math.min(1, tt / def.dur))
-      lungL = 0.5; lungR = -0.4
-    }
-    if (p.devourT >= 0) {
-      tR = [-1.5, 0, 0.35]; tL = [-1.5, 0, -0.35]; pitch = 0.25; cr = 0.1
-      const f = Math.sin(t * 40) * 0.08
-      tR[0] += f; tL[0] -= f
-    }
-    if (p.novaT >= 0) { cr = 0.5; tR = [0.3, 0, -1.2]; tL = [0.3, 0, 1.2]; pitch = 0.3 }
-    if (p.dashT > 0) { pitch = 0.6; tR = [1.0, 0, -0.3]; tL = [1.0, 0, 0.3] }
-    if (p.hurtT > 0) pitch -= 0.25
-
-    const L = 28
-    for (let i = 0; i < 3; i++) { s.aR[i] = damp(s.aR[i], tR[i], L, dt); s.aL[i] = damp(s.aL[i], tL[i], L, dt) }
-    s.twist = p.atkActive && ANIMS[p.form][p.atkStep].spin ? tw + spinYaw : dampAngle(s.twist, tw, L, dt)
-    s.crouch = damp(s.crouch, cr, 18, dt)
-    s.pitch = damp(s.pitch, pitch, 14, dt)
-
-    const breathe = Math.sin(t * 2.4) * 0.02
-    body.current.rotation.set(s.pitch, s.twist, 0)
-    body.current.position.y = -s.crouch * 0.5 + breathe + Math.abs(Math.sin(p.walk * 1.6)) * 0.06 * walkAmp
-    armR.current.rotation.set(s.aR[0], s.aR[1], s.aR[2])
-    armL.current.rotation.set(s.aL[0], s.aL[1], s.aL[2])
-    legR.current.rotation.x = damp(legR.current.rotation.x, lungR, 20, dt)
-    legL.current.rotation.x = damp(legL.current.rotation.x, lungL, 20, dt)
-    head.current.rotation.x = p.devourT >= 0 ? 0.4 : -s.pitch * 0.4
-
-    // 形态
+    // ── 血武器挂骨骼 ──
     const isBlade = p.form === 'blade'
-    blade.current.visible = isBlade
-    clawsR.current.visible = !isBlade
-    const pulse = 1 + 0.4 * Math.max(0, Math.sin(t * 7.5)) ** 8
-    blade.current.scale.setScalar(isBlade ? (1 + (world.owned.claw ?? 0) * 0.05) * (p.formT > 0 ? 1 - p.formT * 3 : 1) : 1)
-
-    // 进化：骨刺 + 血触
+    blade.current.visible = isBlade && !p.dead
+    clawR.current.visible = clawL.current.visible = !isBlade && !p.dead
+    if (isBlade) {
+      ctlAttach(a, ctl, 'handR', blade.current.matrix).multiply(GRIP_BLADE)
+      const k = (1 + (world.owned.claw ?? 0) * 0.05) * (p.formT > 0 ? 1 - p.formT * 3 : 1)
+      blade.current.matrix.multiply(tmp.m.makeScale(k, k, k))
+    } else {
+      ctlAttach(a, ctl, 'handR', clawR.current.matrix).multiply(GRIP_CLAW)
+      ctlAttach(a, ctl, 'handL', clawL.current.matrix).multiply(GRIP_CLAW)
+    }
     spikes.current.visible = p.evolve >= 2
-    spikes.current.scale.setScalar(p.evolve >= 3 ? 1.4 : 1)
+    if (p.evolve >= 2) {
+      ctlAttach(a, ctl, 'spine', spikes.current.matrix).multiply(GRIP_SPIKES)
+      if (p.evolve >= 3) spikes.current.matrix.multiply(tmp.m.makeScale(1.4, 1.4, 1.4))
+    }
 
-    // 血肉发光：随血量与心跳
-    flesh.boost.value = (0.35 + (p.blood / 100) * 1.4) * pulse + (p.hurtT > 0 ? 4 : 0) + (p.devourT >= 0 ? 2 : 0)
-    light.current.intensity = (5 + p.blood * 0.14) * pulse * p.size
-    light.current.distance = 9 * p.size
+    // 红光：随血量与心跳
+    const pulse = 1 + 0.4 * Math.max(0, Math.sin(t * 7.5)) ** 8
+    light.current.intensity = (2 + p.blood * 0.05) * pulse * p.size
+    light.current.distance = 8 * p.size
 
-    // 血触手：链式球体，正弦摆动
+    // ── 血触手（三阶进化前逐步长出），从背部伸出 ──
     const tm = tendrils.current
     let n = 0
-    if (p.evolve >= 1) {
+    if (p.evolve >= 1 && !p.dead) {
       const count = p.evolve >= 3 ? 6 : p.evolve >= 2 ? 5 : 4
       for (let k = 0; k < count; k++) {
         const side = k % 2 === 0 ? 1 : -1
@@ -176,14 +152,14 @@ export function Player() {
         for (let j = 0; j < 7; j++) {
           const f = j / 6
           const wave = Math.sin(t * 4 + k * 1.7 - j * 0.7) * (0.15 + f * 0.5)
-          _v.set(
+          tmp.v.set(
             Math.sin(ang) * (0.25 + f * 1.1) + wave * 0.6,
             1.45 + f * 0.9 + Math.sin(t * 3 + k + j * 0.5) * 0.15 * f - f * f * 0.6,
-            -0.25 - f * 1.0 - Math.abs(wave) * 0.2,
+            -0.35 - f * 1.0 - Math.abs(wave) * 0.2,
           )
           const r = 0.12 * (1 - f * 0.75)
-          _m.compose(_v, _q.identity(), _s.set(r, r, r))
-          tm.setMatrixAt(n++, _m)
+          tmp.m.compose(tmp.v, tmp.q.identity(), tmp.s.set(r, r, r))
+          tm.setMatrixAt(n++, tmp.m)
         }
       }
     }
@@ -191,71 +167,33 @@ export function Player() {
     tm.instanceMatrix.needsUpdate = true
   }, -1)
 
+  const clawSet = (ref: RefObject<THREE.Group>) => (
+    <group ref={ref} matrixAutoUpdate={false}>
+      {[-0.05, 0, 0.05].map((x, i) => (
+        <mesh key={i} material={liquid} position={[x, -0.2, 0.03]} rotation={[Math.PI + 0.2, 0, x * 2]} castShadow><coneGeometry args={[0.03, 0.46, 5]} /></mesh>
+      ))}
+    </group>
+  )
+
   return (
     <group ref={root}>
-      <pointLight ref={light} color="#ff1a1a" intensity={10} distance={9} decay={1.6} position={[0, 3.4, 0.8]} />
-      <group ref={body}>
-        {/* 躯干 */}
-        <mesh material={flesh.m} position={[0, 1.22, 0]} scale={[1, 1, 0.8]}>
-          <capsuleGeometry args={[0.36, 0.5, 6, 14]} />
-        </mesh>
-        <mesh material={flesh.m} position={[0, 0.88, 0]} scale={[1, 0.7, 0.85]}>
-          <sphereGeometry args={[0.3, 14, 10]} />
-        </mesh>
-        {/* 肩部肌肉 */}
-        <mesh material={flesh.m} position={[-0.38, 1.52, 0]}><sphereGeometry args={[0.2, 12, 10]} /></mesh>
-        <mesh material={flesh.m} position={[0.38, 1.52, 0]}><sphereGeometry args={[0.2, 12, 10]} /></mesh>
-        {/* 头 + 兜帽状头冠 */}
-        <group ref={head} position={[0, 1.82, 0.04]}>
-          <mesh material={flesh.m} scale={[1, 1.1, 1.05]}><sphereGeometry args={[0.22, 16, 12]} /></mesh>
-          <mesh material={flesh.m} position={[0, 0.08, -0.08]} rotation={[-0.9, 0, 0]}><coneGeometry args={[0.24, 0.6, 10]} /></mesh>
-          <mesh material={eyeMat} position={[-0.08, 0.02, 0.19]}><sphereGeometry args={[0.032, 8, 6]} /></mesh>
-          <mesh material={eyeMat} position={[0.08, 0.02, 0.19]}><sphereGeometry args={[0.032, 8, 6]} /></mesh>
-          {/* 下颚裂口 */}
-          <mesh material={eyeMat} position={[0, -0.1, 0.18]} scale={[1, 0.25, 0.4]}><sphereGeometry args={[0.07, 8, 6]} /></mesh>
-        </group>
-        {/* 背部骨刺（三阶解锁） */}
-        <group ref={spikes}>
-          {[0, 1, 2, 3, 4].map((i) => (
-            <mesh key={i} material={liquid} position={[0, 1.65 - i * 0.2, -0.28]} rotation={[-1.9 + i * 0.12, 0, 0]}>
-              <coneGeometry args={[0.07, 0.55 - i * 0.06, 6]} />
-            </mesh>
-          ))}
-          <mesh material={liquid} position={[-0.45, 1.65, -0.05]} rotation={[-0.4, 0, 0.9]}><coneGeometry args={[0.08, 0.6, 6]} /></mesh>
-          <mesh material={liquid} position={[0.45, 1.65, -0.05]} rotation={[-0.4, 0, -0.9]}><coneGeometry args={[0.08, 0.6, 6]} /></mesh>
-        </group>
-        {/* 右臂（真实右侧 = -X） */}
-        <group ref={armR} position={[-0.46, 1.5, 0]}>
-          <mesh material={flesh.m} position={[0, -0.32, 0]}><capsuleGeometry args={[0.13, 0.42, 4, 10]} /></mesh>
-          <mesh material={flesh.m} position={[0, -0.72, 0]}><capsuleGeometry args={[0.11, 0.3, 4, 10]} /></mesh>
-          <group ref={clawsR} position={[0, -0.92, 0]}>
-            {[-0.07, 0, 0.07].map((x, i) => (
-              <mesh key={i} material={liquid} position={[x, -0.22, 0.05]} rotation={[Math.PI + 0.25, 0, x * 2]}><coneGeometry args={[0.035, 0.5, 5]} /></mesh>
-            ))}
-          </group>
-          <group ref={blade} position={[0, -0.82, 0]}>
-            <mesh material={liquid} geometry={bladeGeo} />
-          </group>
-        </group>
-        {/* 左臂 */}
-        <group ref={armL} position={[0.46, 1.5, 0]}>
-          <mesh material={flesh.m} position={[0, -0.32, 0]}><capsuleGeometry args={[0.13, 0.42, 4, 10]} /></mesh>
-          <mesh material={flesh.m} position={[0, -0.72, 0]}><capsuleGeometry args={[0.11, 0.3, 4, 10]} /></mesh>
-          <group position={[0, -0.92, 0]}>
-            {[-0.07, 0, 0.07].map((x, i) => (
-              <mesh key={i} material={liquid} position={[x, -0.22, 0.05]} rotation={[Math.PI + 0.25, 0, x * 2]}><coneGeometry args={[0.035, 0.5, 5]} /></mesh>
-            ))}
-          </group>
-        </group>
-        <instancedMesh ref={tendrils} args={[tendrilGeo, liquid, 42]} frustumCulled={false} />
+      <pointLight ref={light} color="#ff1a1a" intensity={8} distance={8} decay={1.6} position={[0, 3.2, 1.0]} />
+      <instancedMesh ref={meshRef} args={[R.geometry, R.material, 1]} customDepthMaterial={R.depth} frustumCulled={false} castShadow receiveShadow />
+      <group ref={blade} matrixAutoUpdate={false}>
+        <mesh material={liquid} geometry={bladeGeo} castShadow />
       </group>
-      {/* 腿 */}
-      <group ref={legR} position={[-0.2, 0.86, 0]}>
-        <mesh material={flesh.m} position={[0, -0.4, 0]}><capsuleGeometry args={[0.14, 0.55, 4, 10]} /></mesh>
+      {clawSet(clawR)}
+      {clawSet(clawL)}
+      <group ref={spikes} matrixAutoUpdate={false}>
+        {[0, 1, 2, 3, 4].map((i) => (
+          <mesh key={i} material={liquid} position={[0, 0.3 - i * 0.18, -0.26]} rotation={[-1.9 + i * 0.12, 0, 0]}>
+            <coneGeometry args={[0.07, 0.55 - i * 0.06, 6]} />
+          </mesh>
+        ))}
+        <mesh material={liquid} position={[-0.42, 0.3, -0.05]} rotation={[-0.4, 0, 0.9]}><coneGeometry args={[0.08, 0.6, 6]} /></mesh>
+        <mesh material={liquid} position={[0.42, 0.3, -0.05]} rotation={[-0.4, 0, -0.9]}><coneGeometry args={[0.08, 0.6, 6]} /></mesh>
       </group>
-      <group ref={legL} position={[0.2, 0.86, 0]}>
-        <mesh material={flesh.m} position={[0, -0.4, 0]}><capsuleGeometry args={[0.14, 0.55, 4, 10]} /></mesh>
-      </group>
+      <instancedMesh ref={tendrils} args={[tendrilGeo, liquid, 42]} frustumCulled={false} />
     </group>
   )
 }

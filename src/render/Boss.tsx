@@ -3,6 +3,7 @@ import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { world } from '../game/world'
 import { damp } from '../game/math'
+import { makeUvPBR } from './realMaterials'
 
 export function Boss() {
   const root = useRef<THREE.Group>(null!)
@@ -15,8 +16,9 @@ export function Boss() {
   const st = useRef({ aR: 0, aL: 0, pitch: 0, kneel: 0, sink: 0 })
 
   const mats = useMemo(() => ({
-    armor: new THREE.MeshStandardMaterial({ color: '#30343c', metalness: 0.85, roughness: 0.32, emissive: '#000000' }),
-    dark: new THREE.MeshStandardMaterial({ color: '#121318', metalness: 0.6, roughness: 0.5 }),
+    // 写实金属装甲：Poly Haven metal_plate（CC0）
+    armor: makeUvPBR('metal_plate', 1.5, { color: '#b4b8c0', emissive: '#000000', metalness: 0.45, envMapIntensity: 3 }),
+    dark: makeUvPBR('metal_plate', 3, { color: '#4a4d55', metalness: 0.4, envMapIntensity: 2 }),
     glow: new THREE.MeshBasicMaterial({ color: new THREE.Color(1.2, 3.2, 4.5), toneMapped: false }),
     hazard: new THREE.MeshStandardMaterial({ color: '#8a6a12', metalness: 0.5, roughness: 0.5, emissive: '#2a1800' }),
   }), [])
