@@ -8,6 +8,7 @@ import { world, step } from '../game/world'
 import { endFrame, input } from '../game/input'
 import { fxClock, Q } from '../game/fx'
 import { store } from '../game/store'
+import { LEVELS } from '../game/config'
 import { clamp, damp } from '../game/math'
 import { shared } from './materials'
 import { City } from './City'
@@ -106,6 +107,7 @@ function PostFX() {
 
 export function Scene() {
   const quality = useQuality()
+  const A = LEVELS[useSyncExternalStore(store.subscribe, () => store.get().level)].atmos
   const setDpr = useThree((s) => s.setDpr)
   useEffect(() => {
     Q.high = quality === 'high'
@@ -118,11 +120,11 @@ export function Scene() {
         flipflops={3}
         onDecline={() => { if (store.get().quality === 'high') store.set({ quality: 'low' }) }}
       />}
-      <color attach="background" args={['#07040b']} />
-      <fogExp2 attach="fog" args={['#1a1424', 0.0085]} />
-      <hemisphereLight args={['#8a9ad0', '#3a2028', 4.4]} />
-      <directionalLight color="#c0ccff" intensity={4.2} position={[-30, 50, 25]} />
-      <directionalLight color="#ff7a5a" intensity={0.9} position={[30, 20, -40]} />
+      <color attach="background" args={[A.bg]} />
+      <fogExp2 attach="fog" args={[A.fog, A.fogD]} key={A.fog} />
+      <hemisphereLight args={[A.sky, A.ground, 4.4]} key={A.sky} />
+      <directionalLight color={A.key} intensity={4.2} position={[-30, 50, 25]} />
+      <directionalLight color={A.rim} intensity={0.9} position={[30, 20, -40]} />
       <ambientLight intensity={0.65} />
       <GameLoop />
       {!off('city') && <City />}

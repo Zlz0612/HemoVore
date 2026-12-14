@@ -10,7 +10,10 @@ const NUM_COLORS = ['#f3e6e6', '#ffb020', '#ff3040', '#40ff90']
 export function WorldOverlay() {
   const camera = useThree((s) => s.camera)
   const size = useThree((s) => s.size)
-  const els = useRef<{ nums: HTMLDivElement[]; vals: number[]; bars: { root: HTMLDivElement; fill: HTMLDivElement; name: HTMLDivElement }[] } | null>(null)
+  const els = useRef<{
+    nums: HTMLDivElement[]; vals: number[]; bars: { root: HTMLDivElement; fill: HTMLDivElement; name: HTMLDivElement }[]
+    me: { root: HTMLDivElement; hp: HTMLDivElement; lag: HTMLDivElement; blood: HTMLDivElement; num: HTMLSpanElement; lagV: number; shownHp: number; low: boolean }
+  } | null>(null)
 
   useEffect(() => {
     const host = document.getElementById('world-overlay')!
@@ -34,11 +37,22 @@ export function WorldOverlay() {
       track.appendChild(fill); root.appendChild(name); root.appendChild(track); host.appendChild(root)
       bars.push({ root, fill, name })
     }
-    els.current = { nums, vals, bars }
+    // 玩家脚下的跟随血条：走位躲弹时视线在角色身上，生命值必须在这里可读
+    const root = document.createElement('div'); root.className = 'pbar'; root.style.display = 'none'
+    const track = document.createElement('div'); track.className = 'pbar-hp'
+    const lag = document.createElement('div'); lag.className = 'pbar-lag'
+    const hpEl = document.createElement('div'); hpEl.className = 'pbar-fill'
+    track.append(lag, hpEl)
+    const bt = document.createElement('div'); bt.className = 'pbar-blood'
+    const bf = document.createElement('div'); bt.appendChild(bf)
+    const num = document.createElement('span'); num.className = 'pbar-num'
+    root.append(num, track, bt); host.appendChild(root)
+    const me = { root, hp: hpEl, lag, blood: bf, num, lagV: 1, shownHp: -1, low: false }
+    els.current = { nums, vals, bars, me }
     return () => { host.innerHTML = '' }
   }, [])
 
-  useFrame(() => {
+  useFrame((_, rdt) => {
     const E = els.current
     if (!E) return
     const W = size.width, H = size.height
@@ -80,6 +94,25 @@ export function WorldOverlay() {
       b.root.classList.toggle('stunned', e.state === 'stun')
     }
     for (; bi < E.bars.length; bi++) E.bars[bi].root.style.display = 'none'
+
+    const p = world.player, M = E.me
+    if (world.phase === 'title' || world.phase === 'levels' || p.dead || !proj(p.x, 0, p.z)) {
+      if (M.root.style.display !== 'none') M.root.style.display = 'none'
+    } else {
+      if (M.root.style.display === 'none') M.root.style.display = 'block'
+      const x = (v.x * 0.5 + 0.5) * W, y = (-v.y * 0.5 + 0.5) * H + 26
+      M.root.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0) translateX(-50%)`
+      const r = Math.max(0, Math.min(1, p.hp / p.maxHp))
+      // 白色残影：受伤后缓慢追上，回血时立即跟上
+      M.lagV = r > M.lagV ? r : M.lagV + (r - M.lagV) * Math.min(1, rdt * 3.2)
+      M.hp.style.transform = `scaleX(${r.toFixed(3)})`
+      M.lag.style.transform = `scaleX(${M.lagV.toFixed(3)})`
+      M.blood.style.transform = `scaleX(${Math.min(1, p.blood / 100).toFixed(3)})`
+      const shown = Math.ceil(p.hp)
+      if (shown !== M.shownHp) { M.shownHp = shown; M.num.textContent = String(shown) }
+      const low = r < 0.3
+      if (low !== M.low) { M.low = low; M.root.classList.toggle('low', low) }
+    }
   })
   return null
 }

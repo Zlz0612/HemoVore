@@ -121,6 +121,55 @@ export const WAVES: WaveDef[] = [
   { title: '第四夜 · 猎杀小队', sub: '精英「猎杀者」：高速、投掷榴弹，注意地面红圈', spawns: { thug: 18, gunner: 14, bomber: 8, brute: 2, hunter: 3 }, maxAlive: 21, interval: 0.4 },
 ]
 
+// ───────────────────────── 关卡 ─────────────────────────
+// 每关 = 若干夜 + 终夜首领。通关第 N 关解锁第 N+1 关（进度存 localStorage）
+export interface Atmos { bg: string; fog: string; fogD: number; sky: string; ground: string; key: string; rim: string }
+export interface LevelDef {
+  id: number; name: string; place: string; desc: string
+  waves: WaveDef[]
+  hp: number; dmg: number; bullet: number; bossHp: number
+  atmos: Atmos
+}
+export const LEVELS: LevelDef[] = [
+  {
+    id: 1, name: '血夜初醒', place: '中央广场', desc: '在封锁的广场上醒来，撕开第一道防线。',
+    waves: WAVES, hp: 1, dmg: 1, bullet: 1, bossHp: 1,
+    atmos: { bg: '#07040b', fog: '#1a1424', fogD: 0.0085, sky: '#8a9ad0', ground: '#3a2028', key: '#c0ccff', rim: '#ff7a5a' },
+  },
+  {
+    id: 2, name: '封锁区', place: '军管街区', desc: '火力网更密，精英更早登场，自爆兵成群。',
+    waves: [
+      { title: '第一夜 · 宵禁', sub: '枪手从一开始就在等你', spawns: { thug: 20, gunner: 12, bomber: 4 }, maxAlive: 15, interval: 0.48 },
+      { title: '第二夜 · 交叉火力', sub: '别站在枪线的交点上', spawns: { thug: 18, gunner: 18, bomber: 6, brute: 1 }, maxAlive: 18, interval: 0.42 },
+      { title: '第三夜 · 铁幕', sub: '两名「重装处刑者」并肩推进', spawns: { thug: 20, gunner: 14, bomber: 8, brute: 2, hunter: 1 }, maxAlive: 20, interval: 0.4 },
+      { title: '第四夜 · 围猎', sub: '猎杀小队全员出动', spawns: { thug: 18, gunner: 16, bomber: 10, brute: 2, hunter: 4 }, maxAlive: 23, interval: 0.36 },
+    ],
+    hp: 1.2, dmg: 1.15, bullet: 1.1, bossHp: 1.35,
+    atmos: { bg: '#050709', fog: '#141c22', fogD: 0.0095, sky: '#7aa8c0', ground: '#2a2420', key: '#b8e0ff', rim: '#ffb040' },
+  },
+  {
+    id: 3, name: '猩红黎明', place: '净化中枢', desc: '最后的夜晚。天亮之前，吞下整座城市。',
+    waves: [
+      { title: '第一夜 · 血月', sub: '它们知道你要来', spawns: { thug: 22, gunner: 14, bomber: 6, hunter: 1 }, maxAlive: 18, interval: 0.42 },
+      { title: '第二夜 · 绞肉机', sub: '重装与猎杀者混编', spawns: { thug: 20, gunner: 16, bomber: 8, brute: 2, hunter: 2 }, maxAlive: 21, interval: 0.38 },
+      { title: '第三夜 · 焦土', sub: '榴弹与自爆兵会把地面炸成火海', spawns: { thug: 18, gunner: 18, bomber: 14, brute: 2, hunter: 3 }, maxAlive: 24, interval: 0.34 },
+      { title: '第四夜 · 最后防线', sub: '活下来，就是黎明', spawns: { thug: 22, gunner: 18, bomber: 10, brute: 3, hunter: 4 }, maxAlive: 26, interval: 0.32 },
+    ],
+    hp: 1.4, dmg: 1.3, bullet: 1.2, bossHp: 1.75,
+    atmos: { bg: '#0b0305', fog: '#2a0c10', fogD: 0.009, sky: '#c08a90', ground: '#401418', key: '#ffd0c0', rim: '#ff3040' },
+  },
+]
+
+const PROG_KEY = 'hemo-unlocked'
+/** 已解锁的最高关卡序号（从 0 开始） */
+export function loadUnlocked(): number {
+  try { const n = Number(localStorage.getItem(PROG_KEY)); if (Number.isFinite(n) && n > 0) return Math.min(LEVELS.length - 1, Math.floor(n)) } catch { /* 无存储 */ }
+  return 0
+}
+export function saveUnlocked(n: number) {
+  try { localStorage.setItem(PROG_KEY, String(n)) } catch { /* 无存储 */ }
+}
+
 // ───────────────────────── 玩家攻击 ─────────────────────────
 export interface AttackDef { dur: number; hitAt: number; dmg: number; range: number; arc: number; knock: number; lunge: number; swing: number; heavy?: boolean }
 export const ATTACKS: Record<'claw' | 'blade', AttackDef[]> = {

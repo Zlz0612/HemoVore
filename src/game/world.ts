@@ -1,6 +1,6 @@
 // 核心玩法模拟。所有实体预分配为对象池，每帧原地更新。
 import {
-  ATTACKS, DASH_CD, DEVOUR_CD, DIFFS, ENEMIES, EVOLVE, FORM_CD, NOVA_CD, SPEAR_CD, type Difficulty, MAX_BLOOD, MAX_MASS, NOVA_COST, PLAZA, AVENUE, SPEAR_COST, UPGRADES, WAVES,
+  ATTACKS, DASH_CD, DEVOUR_CD, DIFFS, ENEMIES, EVOLVE, FORM_CD, NOVA_CD, SPEAR_CD, type Difficulty, MAX_BLOOD, MAX_MASS, NOVA_COST, PLAZA, AVENUE, SPEAR_COST, UPGRADES, LEVELS, saveUnlocked, type DiffDef,
   clampWalkable, pointInObstacle, pushOutObstacles, type EnemyDef, type EnemyType, type UpgradeDef,
 } from './config'
 import {
@@ -65,6 +65,7 @@ export type Boss = ReturnType<typeof mkBoss>
 export const world = {
   phase: 'title' as Phase,
   diff: 'normal' as Difficulty,
+  level: 0,
   time: 0, realTime: 0,
   hitstop: 0, slowT: 0, slowF: 1,
   shake: 0, zoomPunch: 0, kickX: 0, kickZ: 0,
@@ -102,7 +103,11 @@ export const world = {
 export type World = typeof world
 let WAVE_TOTAL = 0
 const P = () => world.player
-const D = () => DIFFS[world.diff]
+// 难度 × 关卡 的合成倍率：开局时算一次，避免热循环里分配对象
+let DD: DiffDef = DIFFS.normal
+const D = () => DD
+const L = () => LEVELS[world.level]
+const WAVES_ = () => L().waves
 
 // ═══════════════════════ 工具 ═══════════════════════
 const massDmg = () => 1 + (P().size - 1) * 0.55
@@ -159,8 +164,12 @@ export function setPhase(phase: Phase) {
   store.set({ phase })
 }
 
-export function newGame() {
+export function newGame(level = store.get().level) {
   world.diff = store.get().difficulty
+  world.level = Math.max(0, Math.min(LEVELS.length - 1, level))
+  const base = DIFFS[world.diff], lv = L()
+  DD = { ...base, hp: base.hp * lv.hp, dmg: base.dmg * lv.dmg, bullet: base.bullet * lv.bullet }
+  store.set({ level: world.level, justUnlocked: -1 })
   resetFx()
   world.player = mkPlayer()
   for (const e of world.enemies) e.active = false
@@ -191,7 +200,7 @@ export function newGame() {
 
 function startWave(i: number) {
   world.waveIdx = i
-  const w = WAVES[i]
+  const w = WAVES_()[i]
   const grunts: EnemyType[] = []
   const elites: EnemyType[] = []
   for (const [t, n] of Object.entries(w.spawns) as [EnemyType, number][]) {
@@ -215,12 +224,12 @@ function startWave(i: number) {
 }
 
 function startBoss() {
-  world.waveIdx = WAVES.length
+  world.waveIdx = WAVES_().length
   world.bossWave = true
   const b = world.boss
   Object.assign(b, mkBoss())
   b.active = true
-  b.hp = b.maxHp = Math.round(b.maxHp * D().hp)
+  b.hp = b.maxHp = Math.round(b.maxHp * D().hp * L().bossHp)
   b.x = 0; b.z = -18; b.y = 40; b.state = 'intro'; b.t = 0
   const p = P()
   if (Math.hypot(p.x - b.x, p.z - b.z) < 10) b.z = p.z > 0 ? -18 : 18
@@ -250,7 +259,7 @@ export function chooseUpgrade(id: string) {
   audio.pick()
   setPhase('playing')
   store.set({ owned: { ...world.owned }, choices: [] })
-  if (world.waveIdx + 1 < WAVES.length) startWave(world.waveIdx + 1)
+  if (world.waveIdx + 1 < WAVES_().length) startWave(world.waveIdx + 1)
   else startBoss()
 }
 
@@ -870,6 +879,12 @@ function updateDevour(dt: number) {
       world.zoomPunch = 1
       world.stats.devours++
       world.victoryT = 0
+      // 通关：解锁下一关
+      const un = store.get().unlocked
+      if (world.level + 1 < LEVELS.length && world.level + 1 > un) {
+        saveUnlocked(world.level + 1)
+        store.set({ unlocked: world.level + 1, justUnlocked: world.level + 1 })
+      }
       banner('城市已被吞噬', 'HEMOVORE', 'evolve')
     }
     return
@@ -1502,7 +1517,7 @@ function updateCorpses(dt: number) {
 function updateSpawning(dt: number) {
   if (world.bossWave) return
   if (world.waveIdx < 0) return
-  const w = WAVES[world.waveIdx]
+  const w = WAVES_()[world.waveIdx]
   world.spawnT -= dt
   if (world.queue.length && world.spawnT <= 0 && aliveWaveEnemies() < w.maxAlive) {
     const t = world.queue.shift()!
@@ -1511,7 +1526,7 @@ function updateSpawning(dt: number) {
   }
   if (world.killsLeft <= 0 && world.queue.length === 0 && world.betweenT < 0) {
     world.betweenT = 0
-    banner('清场', world.waveIdx + 1 < WAVES.length ? '选择一份血之馈赠' : '有什么东西从天而降……', 'clear')
+    banner('清场', world.waveIdx + 1 < WAVES_().length ? '选择一份血之馈赠' : '有什么东西从天而降……', 'clear')
   }
   if (world.betweenT >= 0) {
     world.betweenT += dt
@@ -1583,7 +1598,7 @@ function pushUI() {
   }
   store.set({
     hp: p.hp, maxHp: p.maxHp, blood: p.blood, mass: p.mass, form: p.form,
-    wave: world.waveIdx + 1, waveTotal: WAVES.length + 1,
+    wave: world.waveIdx + 1, waveTotal: WAVES_().length + 1,
     killsLeft: Math.max(0, world.killsLeft), kills: world.stats.kills,
     combo: world.combo, comboT: world.comboT,
     dashReady: clamp(1 - p.dashCd / (DASH_CD * p.dashCdMul), 0, 1),
@@ -1605,5 +1620,5 @@ export const devAPI = {
     for (const e of world.enemies) if (e.active) killEnemy(e, 1, 0, 5, false)
     world.queue = []; world.killsLeft = 0
   },
-  bossNow() { world.waveIdx = WAVES.length - 1; world.queue = []; world.killsLeft = 0; for (const e of world.enemies) e.active = false },
+  bossNow() { world.waveIdx = WAVES_().length - 1; world.queue = []; world.killsLeft = 0; for (const e of world.enemies) e.active = false },
 }

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { store, type UIState } from '../game/store'
 import { chooseUpgrade, newGame, setPhase } from '../game/world'
 import { audio } from '../game/audio'
-import { DIFFS, EVOLVE, NOVA_COST, RARITY_COLOR, SPEAR_COST, type Difficulty } from '../game/config'
+import { DIFFS, EVOLVE, LEVELS, NOVA_COST, RARITY_COLOR, SPEAR_COST, type Difficulty } from '../game/config'
 
 const useUI = () => useSyncExternalStore(store.subscribe, store.get)
 
@@ -10,35 +10,50 @@ export function UI() {
   const ui = useUI()
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      const ph = store.get().phase
       if (e.code === 'Escape' || e.code === 'KeyP') {
-        const ph = store.get().phase
         if (ph === 'playing') setPhase('paused')
         else if (ph === 'paused') setPhase('playing')
+        else if (ph === 'levels' && e.code === 'Escape') toTitle()
       }
       if (e.code === 'KeyM') toggleMute()
       if (e.code === 'KeyH') store.set({ showHelp: !store.get().showHelp })
-      if (e.code === 'Enter' && store.get().phase === 'title') start()
+      if (e.code === 'Enter' && ph === 'title') toLevels()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [])
+  const inGame = ui.phase !== 'title' && ui.phase !== 'levels'
   return (
     <>
-      {ui.phase !== 'title' && <HUD ui={ui} />}
+      {inGame && <HUD ui={ui} />}
       <Vignettes ui={ui} />
       {ui.phase === 'title' && <Title />}
+      {ui.phase === 'levels' && <LevelSelect ui={ui} />}
       {ui.phase === 'upgrade' && <Upgrade ui={ui} />}
-      {ui.phase === 'paused' && <Pause />}
+      {ui.phase === 'paused' && <Pause ui={ui} />}
       {(ui.phase === 'dead' || ui.phase === 'victory') && <EndScreen ui={ui} />}
       <Corner ui={ui} />
     </>
   )
 }
 
-function start() {
+function start(level = store.get().level) {
   audio.init()
   audio.ui()
-  newGame()
+  newGame(level)
+}
+function toLevels() {
+  audio.init()
+  audio.ui()
+  audio.stopMusic()
+  // 默认选中最新解锁的关卡
+  store.set({ level: Math.min(store.get().level, store.get().unlocked) })
+  setPhase('levels')
+}
+function toTitle() {
+  audio.stopMusic()
+  setPhase('title')
 }
 function toggleMute() {
   const m = !store.get().muted
@@ -46,10 +61,24 @@ function toggleMute() {
   store.set({ muted: m })
 }
 
+// ───────── 图标（内联 SVG，不用 emoji） ─────────
+const IconSound = ({ off }: { off: boolean }) => (
+  <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M11 5 6 9H3v6h3l5 4z" fill="currentColor" stroke="none" />
+    {off ? <path d="m16 9 5 6m0-6-5 6" /> : <path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13" />}
+  </svg>
+)
+const IconLock = () => (
+  <svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
+    <rect x="5" y="11" width="14" height="10" rx="1.5" />
+    <path d="M8 11V8a4 4 0 0 1 8 0v3" />
+  </svg>
+)
+
 function Corner({ ui }: { ui: UIState }) {
   return (
     <div className="corner">
-      <button onClick={toggleMute} title="静音 [M]">{ui.muted ? '🔇' : '🔊'}</button>
+      <button onClick={toggleMute} title="静音 [M]" aria-label={ui.muted ? '取消静音' : '静音'}><IconSound off={ui.muted} /></button>
       <button onClick={() => store.set({ quality: ui.quality === 'high' ? 'low' : 'high' })} title="画质（性能不足时会自动降级）">
         {ui.quality === 'high' ? '高画质' : '流畅'}
       </button>
@@ -57,12 +86,15 @@ function Corner({ ui }: { ui: UIState }) {
   )
 }
 
-function Bar({ value, max, cls, marks }: { value: number; max: number; cls: string; marks?: number[] }) {
+function Bar({ value, max, cls, marks, ticks }: { value: number; max: number; cls: string; marks?: number[]; ticks?: number }) {
   const r = Math.max(0, Math.min(1, value / max))
+  // ticks：每 N 点一格刻度，方便一眼估算剩余血量
+  const tickStyle = ticks ? { ['--tick' as string]: `${(ticks / max) * 100}%` } : undefined
   return (
-    <div className={`bar ${cls}`}>
+    <div className={`bar ${cls}`} style={tickStyle}>
       <div className="bar-lag" style={{ transform: `scaleX(${r})` }} />
       <div className="bar-fill" style={{ transform: `scaleX(${r})` }} />
+      {ticks && <div className="bar-ticks" />}
       {marks?.map((m) => <div key={m} className="bar-mark" style={{ left: `${(m / max) * 100}%` }} />)}
     </div>
   )
@@ -74,15 +106,23 @@ function HUD({ ui }: { ui: UIState }) {
   const next = EVOLVE[evolveIdx]
   const prev = evolveIdx === 0 ? 1 : EVOLVE[evolveIdx - 1].mass
   const evoProg = next ? (ui.mass - prev) / (next.mass - prev) : 1
+  const hpR = ui.hp / ui.maxHp
+  const lv = LEVELS[ui.level]
   return (
     <div className="hud">
       <div className="hud-tl">
-        <div className="logo-sm">血噬 <span>HEMOVORE</span></div>
+        <div className="logo-sm">血噬</div>
+        <div className="lvl">第 {lv.id} 关 · {lv.name}</div>
         <div className="wave">
           {ui.boss ? '终夜 · 净化者' : `第 ${ui.wave} / ${ui.waveTotal - 1} 夜`}
           {!ui.boss && ui.wave > 0 && <span className="left">剩余 {ui.killsLeft}</span>}
         </div>
         <div className="kills">屠戮 {ui.kills}</div>
+        <div className="stage">
+          <span className="stage-name">{stageName}</span>
+          <span className="mass">体型 ×{ui.mass.toFixed(2)}</span>
+        </div>
+        <div className="evo"><div style={{ transform: `scaleX(${Math.min(1, evoProg)})` }} /></div>
       </div>
 
       {ui.boss && (
@@ -93,23 +133,27 @@ function HUD({ ui }: { ui: UIState }) {
         </div>
       )}
 
-      <div className="hud-bl">
-        <div className="stage">
-          <span className="stage-name">{stageName}</span>
-          <span className="mass">体型 ×{ui.mass.toFixed(2)}</span>
+      <div className="dock">
+        <div className={`vitals ${hpR < 0.3 ? 'low' : ''}`}>
+          <div className="vit-row hp-row">
+            <span className="vit-label">生命</span>
+            <Bar value={ui.hp} max={ui.maxHp} cls="hp" ticks={20} />
+            <span className="vit-num"><b>{Math.ceil(ui.hp)}</b><i>/ {Math.round(ui.maxHp)}</i></span>
+          </div>
+          <div className="vit-row">
+            <span className="vit-label">血</span>
+            <Bar value={ui.blood} max={100} cls="blood" marks={[NOVA_COST]} />
+            <span className="vit-num"><b>{Math.floor(ui.blood)}</b><i>/ 100</i></span>
+          </div>
         </div>
-        <div className="evo"><div style={{ transform: `scaleX(${Math.min(1, evoProg)})` }} /></div>
-        <div className="row"><label>生命</label><Bar value={ui.hp} max={ui.maxHp} cls="hp" /><span className="num">{Math.ceil(ui.hp)}</span></div>
-        <div className="row"><label>血</label><Bar value={ui.blood} max={100} cls="blood" marks={[NOVA_COST]} /><span className="num">{Math.floor(ui.blood)}</span></div>
-      </div>
-
-      <div className="skills">
-        <Skill k="左键" name={ui.form === 'claw' ? '血爪' : '血刃'} sub="三段连击" active />
-        <Skill k="右键" name="血矛" sub={`耗血 ${SPEAR_COST}`} ready={ui.blood >= SPEAR_COST} cdv={ui.cds.spear} />
-        <Skill k="空格" name="冲刺" sub="无敌帧" cdv={ui.cds.dash} />
-        <Skill k="F" name="吞噬" sub="回血·成长" cdv={ui.cds.devour} />
-        <Skill k="Q" name="血爆" sub={`耗血 ${NOVA_COST}`} ready={ui.blood >= NOVA_COST} glow={ui.blood >= NOVA_COST && ui.cds.nova[0] <= 0} cdv={ui.cds.nova} />
-        <Skill k="Tab" name="切换" sub={ui.form === 'claw' ? '→ 血刃' : '→ 血爪'} />
+        <div className="skills">
+          <Skill k="左键" name={ui.form === 'claw' ? '血爪' : '血刃'} sub="三段连击" active />
+          <Skill k="右键" name="血矛" sub={`耗血 ${SPEAR_COST}`} ready={ui.blood >= SPEAR_COST} cdv={ui.cds.spear} />
+          <Skill k="空格" name="冲刺" sub="无敌帧" cdv={ui.cds.dash} />
+          <Skill k="F" name="吞噬" sub="回血·成长" cdv={ui.cds.devour} />
+          <Skill k="Q" name="血爆" sub={`耗血 ${NOVA_COST}`} ready={ui.blood >= NOVA_COST} glow={ui.blood >= NOVA_COST && ui.cds.nova[0] <= 0} cdv={ui.cds.nova} />
+          <Skill k="Tab" name="切换" sub={ui.form === 'claw' ? '→ 血刃' : '→ 血爪'} />
+        </div>
       </div>
 
       {ui.prompt && <div className="prompt">{ui.prompt}</div>}
@@ -135,7 +179,7 @@ function Skill({ k, name, sub, ready = true, cdv, glow, active }: { k: string; n
   const ok = ready && cd >= 1
   return (
     <div className={`skill ${ok ? '' : 'off'} ${glow ? 'glow' : ''} ${active ? 'act' : ''}`}>
-      {cd < 1 && <div className="skill-cd" style={{ transform: `scaleY(${1 - cd})` }} />}
+      {cd < 1 && <div className="skill-cd" style={{ ['--cd' as string]: `${(1 - cd) * 360}deg` }} />}
       {left > 0.95 && <div className="skill-cdn">{Math.ceil(left)}</div>}
       <div className="skill-k">{k}</div>
       <div className="skill-name">{name}</div>
@@ -174,7 +218,7 @@ function Help() {
       <div><b>空格</b> 冲刺闪避　<b>Tab / 滚轮</b> 血爪 ⇄ 血刃</div>
       <div><b>F</b> 吞噬附近敌人：回血 + 体型成长</div>
       <div><b>Q</b> 血爆（血 ≥ 50，冷却 14s）</div>
-      <div>击杀后自动<b>吸干血液</b>；受伤会掉血并<b>硬直</b>——注意红色预警</div>
+      <div>生命值显示在<b>角色脚下</b>，走位时也能看到</div>
     </div>
   )
 }
@@ -198,9 +242,10 @@ function Vignettes({ ui }: { ui: UIState }) {
 function Diff() {
   const cur = useSyncExternalStore(store.subscribe, () => store.get().difficulty)
   return (
-    <div className="diff">
+    <div className="diff" role="radiogroup" aria-label="难度">
       {(Object.keys(DIFFS) as Difficulty[]).map((d) => (
-        <button key={d} className={`diff-b d-${d} ${cur === d ? 'on' : ''}`} onClick={() => { audio.init(); audio.ui(); store.set({ difficulty: d }); try { localStorage.setItem('hemo-diff', d) } catch { /* 无存储 */ } }}>
+        <button key={d} role="radio" aria-checked={cur === d} className={`diff-b d-${d} ${cur === d ? 'on' : ''}`}
+          onClick={() => { audio.init(); audio.ui(); store.set({ difficulty: d }); try { localStorage.setItem('hemo-diff', d) } catch { /* 无存储 */ } }}>
           <b>{DIFFS[d].name}</b><span>{DIFFS[d].desc}</span>
         </button>
       ))}
@@ -213,12 +258,11 @@ function Title() {
     <div className="title">
       <div className="title-inner">
         <div className="title-cn">血 噬</div>
-        <div className="title-en">H E M O V O R E</div>
+        <div className="title-en">HEMOVORE</div>
         <div className="title-tag">吸干这座城市。每一滴血，都让你更庞大。</div>
-        <Diff />
-        <button className="btn-start" onClick={start}>开始狩猎</button>
+        <button className="btn-start" onClick={toLevels} autoFocus>开始游戏</button>
         <div className="title-meta">
-          <span>约 6–9 分钟</span><span>4 夜 + 最终首领</span><span>键盘 + 鼠标</span>
+          <span>3 个关卡</span><span>每关约 6–9 分钟</span><span>键盘 + 鼠标</span>
         </div>
         <div className="title-keys">
           <div><b>WASD</b> 移动</div><div><b>左键</b> 连击</div><div><b>右键</b> 血矛</div>
@@ -227,6 +271,53 @@ function Title() {
         {matchMedia('(pointer: coarse)').matches && <div className="title-warn">检测到触屏设备：本作需要键盘与鼠标操作，建议在电脑上游玩。</div>}
       </div>
       <div className="credit">Web Demo · React Three Fiber · 全程序化美术与音效</div>
+    </div>
+  )
+}
+
+function LevelSelect({ ui }: { ui: UIState }) {
+  const sel = Math.min(ui.level, ui.unlocked)
+  const lv = LEVELS[sel]
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const s = store.get()
+      if (e.code === 'ArrowRight' || e.code === 'KeyD') { if (s.level < s.unlocked) { audio.ui(); store.set({ level: s.level + 1 }) } }
+      if (e.code === 'ArrowLeft' || e.code === 'KeyA') { if (s.level > 0) { audio.ui(); store.set({ level: s.level - 1 }) } }
+      if (e.code === 'Enter') start(Math.min(s.level, s.unlocked))
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+  return (
+    <div className="levels">
+      <div className="lv-head">
+        <div className="lv-title">选择关卡</div>
+        <div className="lv-sub">通关上一关以解锁下一关 · ← → 切换 · Enter 出发 · Esc 返回</div>
+      </div>
+      <div className="lv-list">
+        {LEVELS.map((L, i) => {
+          const locked = i > ui.unlocked
+          return (
+            <button key={L.id} className={`lv-card ${locked ? 'locked' : ''} ${i === sel ? 'on' : ''} ${ui.justUnlocked === i ? 'fresh' : ''}`}
+              style={{ ['--lv' as string]: L.atmos.rim, animationDelay: `${i * 70}ms` }}
+              disabled={locked} aria-disabled={locked}
+              onClick={() => { if (!locked) { audio.ui(); store.set({ level: i }) } }}
+              onDoubleClick={() => { if (!locked) start(i) }}>
+              <div className="lv-no">{String(L.id).padStart(2, '0')}</div>
+              <div className="lv-name">{L.name}</div>
+              <div className="lv-place">{L.place}</div>
+              <div className="lv-desc">{locked ? `通关「${LEVELS[i - 1].name}」后解锁` : L.desc}</div>
+              <div className="lv-foot">{L.waves.length} 夜 + 首领</div>
+              {locked && <div className="lv-lock"><IconLock /></div>}
+            </button>
+          )
+        })}
+      </div>
+      <Diff />
+      <div className="lv-actions">
+        <button className="btn-ghost" onClick={toTitle}>返回</button>
+        <button className="btn-start sm" onClick={() => start(sel)}>出发 · {lv.name}</button>
+      </div>
     </div>
   )
 }
@@ -259,14 +350,16 @@ function Upgrade({ ui }: { ui: UIState }) {
   )
 }
 
-function Pause() {
+function Pause({ ui }: { ui: UIState }) {
   return (
     <div className="modal pause">
       <div className="up-title">暂停</div>
+      <div className="up-sub">第 {LEVELS[ui.level].id} 关 · {LEVELS[ui.level].name} · {DIFFS[ui.difficulty].name}</div>
       <div className="menu">
-        <button onClick={() => setPhase('playing')}>继续 [Esc]</button>
-        <button onClick={start}>重新开始</button>
-        <button onClick={() => { audio.stopMusic(); setPhase('title') }}>返回标题</button>
+        <button className="primary" onClick={() => setPhase('playing')} autoFocus>继续 [Esc]</button>
+        <button onClick={() => start()}>重新开始本关</button>
+        <button onClick={toLevels}>选择关卡</button>
+        <button onClick={toTitle}>返回标题</button>
       </div>
     </div>
   )
@@ -280,12 +373,14 @@ function fmt(t: number) {
 function EndScreen({ ui }: { ui: UIState }) {
   const win = ui.phase === 'victory'
   const s = ui.stats
-  const score = Math.round((s.kills * 10 + s.devours * 40 + s.maxCombo * 15 + Math.round(s.maxMass * 300) + (win ? 2000 : 0)) * DIFFS[ui.difficulty].score)
+  const score = Math.round((s.kills * 10 + s.devours * 40 + s.maxCombo * 15 + Math.round(s.maxMass * 300) + (win ? 2000 : 0)) * DIFFS[ui.difficulty].score * (1 + ui.level * 0.25))
   const grade = win ? gradeOf(score, s.time) : score > 2200 ? 'B' : 'C'
+  const nextLv = win && ui.level + 1 < LEVELS.length && ui.level + 1 <= ui.unlocked ? LEVELS[ui.level + 1] : null
   return (
     <div className={`modal end ${win ? 'win' : 'lose'}`}>
-      <div className="end-title">{win ? '城市已被吞噬' : '你被净化了'}</div>
-      <div className="end-sub">{win ? '血噬者在黎明前成为了这座城市唯一的王。' : '血液干涸……但饥饿永不消散。'}</div>
+      <div className="end-title">{win ? (ui.level + 1 < LEVELS.length ? '此地已被吞噬' : '城市已被吞噬') : '你被净化了'}</div>
+      <div className="end-sub">{win ? (ui.level + 1 < LEVELS.length ? '血噬者的饥饿蔓延向下一片街区。' : '血噬者在黎明前成为了这座城市唯一的王。') : '血液干涸……但饥饿永不消散。'}</div>
+      {ui.justUnlocked >= 0 && <div className="unlock-note">新关卡已解锁：第 {LEVELS[ui.justUnlocked].id} 关 · {LEVELS[ui.justUnlocked].name}</div>}
       <div className="stats">
         <div><span>用时</span><b>{fmt(s.time)}</b></div>
         <div><span>击杀</span><b>{s.kills}</b></div>
@@ -294,10 +389,12 @@ function EndScreen({ ui }: { ui: UIState }) {
         <div><span>最大体型</span><b>×{s.maxMass.toFixed(2)}</b></div>
         <div><span>总伤害</span><b>{Math.round(s.damage)}</b></div>
       </div>
-      <div className="score">{DIFFS[ui.difficulty].name}难度 · 评分 <b>{score}</b> <em className="grade">{grade}</em></div>
+      <div className="score">{LEVELS[ui.level].name} · {DIFFS[ui.difficulty].name} · 评分 <b>{score}</b> <em className="grade">{grade}</em></div>
       <div className="menu">
-        <button onClick={start}>再来一局</button>
-        <button onClick={() => setPhase('title')}>返回标题</button>
+        {nextLv && <button className="primary" onClick={() => start(ui.level + 1)} autoFocus>下一关 · {nextLv.name}</button>}
+        <button className={nextLv ? '' : 'primary'} onClick={() => start()}>{win ? '再玩一次' : '再来一局'}</button>
+        <button onClick={toLevels}>选择关卡</button>
+        <button onClick={toTitle}>返回标题</button>
       </div>
     </div>
   )
@@ -307,4 +404,3 @@ function gradeOf(score: number, time: number) {
   const v = score + Math.max(0, 600 - time) * 4
   return v > 7000 ? 'S' : v > 5200 ? 'A' : v > 3800 ? 'B' : 'C'
 }
-
