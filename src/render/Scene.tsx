@@ -19,6 +19,12 @@ import { Boss } from './Boss'
 import { Blood } from './Blood'
 import { Effects } from './Effects'
 import { WorldOverlay } from './WorldOverlay'
+// Demo 模式：第一版的风格化渲染层（玩法逻辑与写实版共用）
+import { City as CityV1 } from './v1/City'
+import { Player as PlayerV1 } from './v1/Player'
+import { Enemies as EnemiesV1 } from './v1/Enemies'
+import { Boss as BossV1 } from './v1/Boss'
+import { Blood as BloodV1 } from './v1/Blood'
 
 const DBG = new URLSearchParams(location.search)
 const off = (k: string) => DBG.has('no' + k)
@@ -112,7 +118,7 @@ function MoonLight({ color, shadows }: { color: string; shadows: boolean }) {
   return <directionalLight ref={ref} color={color} intensity={0.75} castShadow={shadows} />
 }
 
-function PostFX() {
+function PostFX({ demo }: { demo: boolean }) {
   const ca = useRef<ChromaticAberrationEffect>(null!)
   const st = useRef({ v: 0, lastHurt: 0 })
   useFrame((_, rdt) => {
@@ -126,6 +132,14 @@ function PostFX() {
   })
   const offset = useMemo(() => new THREE.Vector2(0.0006, 0.0004), [])
   return (
+    demo ? (
+      <EffectComposer multisampling={0} enableNormalPass={false}>
+        <Bloom mipmapBlur intensity={1.05} luminanceThreshold={0.9} luminanceSmoothing={0.25} radius={0.72} />
+        <ChromaticAberration ref={ca} offset={offset} radialModulation modulationOffset={0.25} blendFunction={BlendFunction.NORMAL} />
+        <Vignette darkness={0.5} offset={0.28} />
+        <ToneMapping mode={ToneMappingMode.ACES_FILMIC} />
+      </EffectComposer>
+    ) : (
     <EffectComposer multisampling={0} enableNormalPass={false}>
       <N8AO aoRadius={1.6} intensity={2.2} distanceFalloff={0.6} quality="performance" halfRes />
       <SMAA />
@@ -135,11 +149,14 @@ function PostFX() {
       <ToneMapping mode={ToneMappingMode.ACES_FILMIC} />
       <Noise premultiply opacity={0.35} />
     </EffectComposer>
+    )
   )
 }
 
 export function Scene() {
   const quality = useQuality()
+  const style = useSyncExternalStore(store.subscribe, () => store.get().style)
+  const demo = style === 'demo'
   const A = LEVELS[useSyncExternalStore(store.subscribe, () => store.get().level)].atmos
   const setDpr = useThree((s) => s.setDpr)
   useEffect(() => {
@@ -155,21 +172,44 @@ export function Scene() {
       />}
       <color attach="background" args={[A.bg]} />
       <fogExp2 attach="fog" args={[A.fog, A.fogD]} key={A.fog} />
-      <Suspense fallback={null}>
-        <Environment files={HDRI_URL} environmentIntensity={0.3} environmentRotation={[0, 0.9, 0]} />
-      </Suspense>
-      <hemisphereLight args={[A.sky, A.ground, 0.22]} key={A.sky} />
-      <MoonLight color={A.key} shadows={quality === 'high'} />
-      <directionalLight color={A.rim} intensity={0.45} position={[30, 20, -40]} />
+      {demo ? (
+        <>
+          <hemisphereLight args={[A.sky, A.ground, 4.4]} key={'d' + A.sky} />
+          <directionalLight color={A.key} intensity={4.2} position={[-30, 50, 25]} />
+          <directionalLight color={A.rim} intensity={0.9} position={[30, 20, -40]} />
+          <ambientLight intensity={0.65} />
+        </>
+      ) : (
+        <>
+          <Suspense fallback={null}>
+            <Environment files={HDRI_URL} environmentIntensity={0.3} environmentRotation={[0, 0.9, 0]} />
+          </Suspense>
+          <hemisphereLight args={[A.sky, A.ground, 0.22]} key={A.sky} />
+          <MoonLight color={A.key} shadows={quality === 'high'} />
+          <directionalLight color={A.rim} intensity={0.45} position={[30, 20, -40]} />
+        </>
+      )}
       <GameLoop />
-      {!off('city') && <City />}
-      {!off('blood') && <Blood />}
+      {demo ? (
+        <>
+          {!off('city') && <CityV1 />}
+          {!off('blood') && <BloodV1 />}
+          <EnemiesV1 />
+          <PlayerV1 />
+          <BossV1 />
+        </>
+      ) : (
+        <>
+          {!off('city') && <City />}
+          {!off('blood') && <Blood />}
+          <Suspense fallback={null}><Enemies /></Suspense>
+          <Suspense fallback={null}><Player /></Suspense>
+          <Boss />
+        </>
+      )}
       {!off('fx') && <Effects />}
-      <Suspense fallback={null}><Enemies /></Suspense>
-      <Suspense fallback={null}><Player /></Suspense>
-      <Boss />
       <WorldOverlay />
-      {quality === 'high' && !off('post') && <PostFX />}
+      {quality === 'high' && !off('post') && <PostFX demo={demo} key={style} />}
     </>
   )
 }

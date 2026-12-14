@@ -29,6 +29,8 @@ export interface UIState {
   hurtPulse: number
   muted: boolean
   quality: 'high' | 'low'
+  /** 画面风格：real = 写实版；demo = 第一版风格化画面（Demo 模式） */
+  style: 'real' | 'demo'
   showHelp: boolean
 }
 
@@ -42,7 +44,7 @@ let state: UIState = {
   killsLeft: 0, kills: 0, combo: 0, comboT: 0, dashReady: 1,
   cds: { spear: [0, 1], nova: [0, 1], devour: [0, 1], dash: [0, 1] }, stunned: false, difficulty: savedDiff(), level: 0, unlocked: loadUnlocked(), justUnlocked: -1, boss: null, banner: null, prompt: null,
   choices: [], owned: {}, stats: { time: 0, kills: 0, devours: 0, maxCombo: 0, maxMass: 1, damage: 0 },
-  hurtPulse: 0, muted: false, quality: 'high', showHelp: true,
+  hurtPulse: 0, muted: false, quality: 'high', style: 'real', showHelp: true,
 }
 const subs = new Set<() => void>()
 

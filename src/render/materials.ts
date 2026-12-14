@@ -34,8 +34,10 @@ export function makeBloodLiquid(emissiveBoost = 1) {
 }
 
 // ───────── 地面血迹：程序化形状 + 湿润高光 + 随时间干涸 ─────────
-export function makeDecalMaterial() {
+/** stylized = true：第一版（Demo 模式）的鲜红配色 */
+export function makeDecalMaterial(stylized = false) {
   const m = makeDecalBase()
+  if (stylized) m.defines = { STYLIZED: '' }
   // UniformsUtils.merge 会克隆值，这里重新挂上共享引用
   m.uniforms.uTime = shared.fxTime
   m.uniforms.uCamPos = shared.camPos
@@ -94,8 +96,13 @@ function makeDecalBase() {
         float h = smoothstep(0.0, 0.32, field);
         float dry = clamp(age / 50.0, 0.0, 1.0);
         // 颜色：边缘薄 → 鲜红，中心厚 → 暗紫红
+        #ifdef STYLIZED
+        vec3 col = mix(vec3(0.20, 0.005, 0.009), vec3(0.045, 0.0, 0.003), h);
+        col = mix(col, vec3(0.06, 0.012, 0.01), dry * 0.75);
+        #else
         vec3 col = mix(vec3(0.16, 0.006, 0.006), vec3(0.03, 0.001, 0.002), h);
         col = mix(col, vec3(0.05, 0.016, 0.008), dry * 0.85);
+        #endif
         // 伪法线（屏幕空间导数），用于湿润高光
         float hh = h * 0.5 + (fbm(p * 7.0 + vSeed) - 0.5) * 0.06 * h;
         vec3 N = normalize(vec3(-dFdx(hh) * 7.0, 1.0, dFdy(hh) * 7.0));

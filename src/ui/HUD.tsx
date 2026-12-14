@@ -18,7 +18,7 @@ export function UI() {
       }
       if (e.code === 'KeyM') toggleMute()
       if (e.code === 'KeyH') store.set({ showHelp: !store.get().showHelp })
-      if (e.code === 'Enter' && ph === 'title') toLevels()
+      if (e.code === 'Enter' && ph === 'title') toLevels('real')
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -44,7 +44,9 @@ function start(level = store.get().level) {
   audio.ui()
   newGame(level)
 }
-function toLevels() {
+/** style：从开始菜单进入时选定画面风格（写实 / Demo 模式）；从结算界面返回时沿用当前风格 */
+function toLevels(style?: 'real' | 'demo') {
+  if (style) store.set({ style })
   audio.init()
   audio.ui()
   audio.stopMusic()
@@ -54,6 +56,7 @@ function toLevels() {
 }
 function toTitle() {
   audio.stopMusic()
+  store.set({ style: 'real' }) // 标题背景始终展示写实版
   setPhase('title')
 }
 function toggleMute() {
@@ -261,7 +264,10 @@ function Title() {
         <div className="title-cn">血 噬</div>
         <div className="title-en">HEMOVORE</div>
         <div className="title-tag">吸干这座城市。每一滴血，都让你更庞大。</div>
-        <button className="btn-start" onClick={toLevels} autoFocus>开始游戏</button>
+        <button className="btn-start" onClick={() => toLevels('real')} autoFocus>开始游戏</button>
+        <button className="btn-demo" onClick={() => toLevels('demo')}>
+          Demo 模式<span>风格化画面</span>
+        </button>
         <div className="title-meta">
           <span>3 个关卡</span><span>每关约 6–9 分钟</span><span>键盘 + 鼠标</span>
         </div>
@@ -269,7 +275,6 @@ function Title() {
           <div><b>WASD</b> 移动</div><div><b>左键</b> 连击</div><div><b>右键</b> 血矛</div>
           <div><b>空格</b> 冲刺</div><div><b>F</b> 吞噬</div><div><b>Q</b> 血爆</div><div><b>Tab</b> 切换血刃</div>
         </div>
-        <a className="title-v1" href="./v1/">游玩第一版（风格化）→</a>
         {matchMedia('(pointer: coarse)').matches && <div className="title-warn">检测到触屏设备：本作需要键盘与鼠标操作，建议在电脑上游玩。</div>}
       </div>
       <div className="credit">Web Demo · React Three Fiber · 角色 Mixamo · 场景贴图 Poly Haven (CC0) · 程序化音效</div>
@@ -293,7 +298,7 @@ function LevelSelect({ ui }: { ui: UIState }) {
   return (
     <div className="levels">
       <div className="lv-head">
-        <div className="lv-title">选择关卡</div>
+        <div className="lv-title">选择关卡{ui.style === 'demo' && <span className="lv-mode">Demo 模式</span>}</div>
         <div className="lv-sub">通关上一关以解锁下一关 · ← → 切换 · Enter 出发 · Esc 返回</div>
       </div>
       <div className="lv-list">
@@ -360,7 +365,7 @@ function Pause({ ui }: { ui: UIState }) {
       <div className="menu">
         <button className="primary" onClick={() => setPhase('playing')} autoFocus>继续 [Esc]</button>
         <button onClick={() => start()}>重新开始本关</button>
-        <button onClick={toLevels}>选择关卡</button>
+        <button onClick={() => toLevels()}>选择关卡</button>
         <button onClick={toTitle}>返回标题</button>
       </div>
     </div>
@@ -395,7 +400,7 @@ function EndScreen({ ui }: { ui: UIState }) {
       <div className="menu">
         {nextLv && <button className="primary" onClick={() => start(ui.level + 1)} autoFocus>下一关 · {nextLv.name}</button>}
         <button className={nextLv ? '' : 'primary'} onClick={() => start()}>{win ? '再玩一次' : '再来一局'}</button>
-        <button onClick={toLevels}>选择关卡</button>
+        <button onClick={() => toLevels()}>选择关卡</button>
         <button onClick={toTitle}>返回标题</button>
       </div>
     </div>
