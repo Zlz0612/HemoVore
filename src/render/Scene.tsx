@@ -1,4 +1,4 @@
-import { Component, Suspense, useEffect, useMemo, useRef, useSyncExternalStore, type ReactNode } from 'react'
+import { Component, lazy, Suspense, useEffect, useMemo, useRef, useSyncExternalStore, type ReactNode } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
 import { Environment, PerformanceMonitor } from '@react-three/drei'
 import { Bloom, ChromaticAberration, EffectComposer, N8AO, Noise, SMAA, ToneMapping, Vignette } from '@react-three/postprocessing'
@@ -26,6 +26,15 @@ import { Player as PlayerV1 } from './v1/Player'
 import { Enemies as EnemiesV1 } from './v1/Enemies'
 import { Boss as BossV1 } from './v1/Boss'
 import { Blood as BloodV1 } from './v1/Blood'
+import { THEME } from '../theme'
+
+// 主题可以逐个替换风格化渲染层的部件，没写的沿用 v1
+const R = THEME.render
+const CityS = R.City ? lazy(R.City) : CityV1
+const BloodS = R.Blood ? lazy(R.Blood) : BloodV1
+const EnemiesS = R.Enemies ? lazy(R.Enemies) : EnemiesV1
+const PlayerS = R.Player ? lazy(R.Player) : PlayerV1
+const BossS = R.Boss ? lazy(R.Boss) : BossV1
 
 const DBG = new URLSearchParams(location.search)
 const off = (k: string) => DBG.has('no' + k)
@@ -196,13 +205,13 @@ export function Scene() {
       )}
       <GameLoop />
       {demo ? (
-        <>
-          {!off('city') && <CityV1 level={level} key={'c' + level} />}
-          {!off('blood') && <BloodV1 />}
-          <EnemiesV1 />
-          <PlayerV1 />
-          <BossV1 />
-        </>
+        <Suspense fallback={null}>
+          {!off('city') && <CityS level={level} key={'c' + level} />}
+          {!off('blood') && <BloodS />}
+          <EnemiesS />
+          <PlayerS />
+          <BossS />
+        </Suspense>
       ) : (
         <>
           {!off('city') && <City level={level} key={'c' + level} />}

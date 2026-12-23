@@ -2,6 +2,7 @@
 import { loadUnlocked, type Difficulty, type UpgradeDef } from './config'
 import { loadMeta, type DrawResult, type Meta } from './meta'
 import type { WeaponId } from './weapons'
+import { THEME, TITLE_STYLE } from '../theme'
 
 export type Phase = 'title' | 'levels' | 'armory' | 'gacha' | 'playing' | 'upgrade' | 'paused' | 'dead' | 'victory'
 
@@ -48,9 +49,13 @@ export interface UIState {
   showHelp: boolean
 }
 
+const DIFF_KEY = THEME.storage + 'diff'
 function savedDiff(): Difficulty {
-  try { const d = localStorage.getItem('hemo-diff'); if (d === 'normal' || d === 'hard' || d === 'nightmare') return d } catch { /* 无存储 */ }
+  try { const d = localStorage.getItem(DIFF_KEY); if (d === 'normal' || d === 'hard' || d === 'nightmare') return d } catch { /* 无存储 */ }
   return 'normal'
+}
+export function saveDiff(d: Difficulty) {
+  try { localStorage.setItem(DIFF_KEY, d) } catch { /* 无存储 */ }
 }
 
 let state: UIState = {
@@ -58,7 +63,7 @@ let state: UIState = {
   killsLeft: 0, kills: 0, combo: 0, comboT: 0, dashReady: 1,
   cds: { spear: [0, 1], nova: [0, 1], devour: [0, 1], dash: [0, 1] }, stunned: false, difficulty: savedDiff(), level: 0, unlocked: loadUnlocked(), justUnlocked: -1, boss: null, banner: null, prompt: null,
   choices: [], owned: {}, stats: { time: 0, kills: 0, devours: 0, maxCombo: 0, maxMass: 1, damage: 0 },
-  hurtPulse: 0, muted: false, quality: 'high', style: 'real', showHelp: true,
+  hurtPulse: 0, muted: false, quality: 'high', style: TITLE_STYLE, showHelp: true,
 }
 const subs = new Set<() => void>()
 

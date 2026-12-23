@@ -7,7 +7,10 @@ import { UI } from './ui/HUD'
 import { bindInput } from './game/input'
 import { devAPI, world } from './game/world'
 import { input } from './game/input'
+import { applyTheme } from './theme'
 import './styles.css'
+
+applyTheme()
 
 function App() {
   const wrap = useRef<HTMLDivElement>(null)

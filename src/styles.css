@@ -53,8 +53,8 @@ button:focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; }
 .ebar-track { height: 6px; background: rgba(0,0,0,.7); border: 1px solid rgba(255,180,80,.6); overflow: hidden; }
 .ebar-fill { height: 100%; background: linear-gradient(90deg, #ff8a2a, #ffcf4a); transform-origin: left; }
 .ebar.devourable .ebar-fill { background: linear-gradient(90deg, #ff1030, #ff5a6a); animation: pulse .5s infinite alternate; }
-.ebar.devourable .ebar-name::after { content: " · 可吞噬[F]"; color: var(--blood-hi); }
-.ebar.stunned .ebar-name::before { content: "眩晕 "; color: var(--white); }
+.ebar.devourable .ebar-name::after { content: var(--txt-devourable); color: var(--blood-hi); }
+.ebar.stunned .ebar-name::before { content: var(--txt-stunned); color: var(--white); }
 
 /* 玩家脚下跟随血条 */
 .pbar { position: absolute; left: 0; top: 0; width: 96px; will-change: transform; filter: drop-shadow(0 1px 2px rgba(0,0,0,.9)); }
@@ -195,6 +195,11 @@ button:focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; }
 .btn-demo:hover { transform: scale(1.04); border-color: var(--blood-hi); color: var(--white); }
 .lv-mode { margin-left: 14px; padding: 2px 10px; font-size: 13px; letter-spacing: 2px; vertical-align: middle; color: var(--gold); border: 1px solid currentColor; }
 .title-warn { margin-top: 18px; color: var(--gold); font-size: 13px; }
+.btn-theme { position: absolute; left: 24px; bottom: 24px; min-height: 40px; padding: 8px 22px; font-family: var(--serif); font-weight: 700; font-size: 14px; letter-spacing: 3px; color: var(--bone);
+  background: var(--ink-1); border: 1px solid var(--line); transition: border-color .15s, color .15s; }
+.btn-theme:hover { border-color: var(--line-hi); color: var(--white); }
+/* 窗口太窄或太矮时左下角会压到署名和操作提示，挪到左上角 */
+@media (max-width: 720px), (max-height: 560px) { .btn-theme { left: 14px; top: 14px; bottom: auto; min-height: 32px; padding: 5px 14px; } }
 .credit { position: absolute; bottom: 16px; font-size: 11px; color: var(--faint); }
 
 /* ───────── 关卡选择 ───────── */

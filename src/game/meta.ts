@@ -1,5 +1,6 @@
 // 局外成长：金币、抽卡次数、武器库、出战配置。纯数据 + localStorage，不依赖 store。
 import { MAX_REFINE, WEAPONS, WEAPON_LIST, type WeaponId, type WeaponRarity } from './weapons'
+import { THEME } from '../theme'
 
 export interface Meta {
   coins: number
@@ -24,7 +25,7 @@ export const DUP_REFUND = 60
 export const FIRST_CLEAR_TICKETS = [2, 3, 4]
 export const GACHA_RATES: Record<Exclude<WeaponRarity, 'base'>, number> = { legend: 0.06, epic: 0.24, rare: 0.7 }
 
-const KEY = 'hemo-meta'
+const KEY = THEME.storage + 'meta'
 const fresh = (): Meta => ({ coins: 0, tickets: 1, weapons: { claw: 1, blade: 1 }, loadout: ['claw', 'blade'], pity: 0, draws: 0, cleared: [] })
 
 export function loadMeta(): Meta {

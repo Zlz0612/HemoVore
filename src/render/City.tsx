@@ -10,6 +10,7 @@ import { makeGroundPBR, makeWorldPBR } from './realMaterials'
 import { buildGroundMask, burlapTex, containerTex, crateTex, hazardTex, MASK_E, repeatTex, techPanelTex } from './groundTex'
 import { GroundDecals } from './GroundDecals'
 import { applyCutaway, makeBuildingMaterial, shared } from './materials'
+import { THEME } from '../theme'
 
 function canvasTex(w: number, h: number, draw: (c: CanvasRenderingContext2D) => void, repeat?: number) {
   const cv = document.createElement('canvas')
@@ -372,18 +373,19 @@ function Props({ A, L, demo }: { A: ArenaDef; L: Layout; demo: boolean }) {
   )
 }
 
-const SIGNS: { t: string; c: string; v: boolean }[] = [
-  { t: '血站', c: '#ff2340', v: true }, { t: '药房', c: '#33ffb0', v: true }, { t: '24H', c: '#ffcc33', v: false },
-  { t: '旅馆', c: '#ff44dd', v: true }, { t: 'BAR', c: '#38c8ff', v: false }, { t: '拉面', c: '#ff7a2a', v: true },
-  { t: '当铺', c: '#ffe14a', v: true }, { t: '网吧', c: '#5a7dff', v: true }, { t: 'HOTEL', c: '#ff3a6a', v: false },
-  { t: '诊所', c: '#33ffd0', v: true }, { t: '夜宵', c: '#ff5a3a', v: true }, { t: 'KTV', c: '#c04aff', v: false },
-  { t: '回收', c: '#9aff3a', v: true }, { t: '烧烤', c: '#ff8a2a', v: true }, { t: 'CLUB', c: '#ff2ab0', v: false },
-  { t: '彩票', c: '#ff3333', v: true },
+// 招牌的颜色和横竖；上面的字来自主题（THEME.signs）
+const SIGNS: { c: string; v: boolean }[] = [
+  { c: '#ff2340', v: true }, { c: '#33ffb0', v: true }, { c: '#ffcc33', v: false },
+  { c: '#ff44dd', v: true }, { c: '#38c8ff', v: false }, { c: '#ff7a2a', v: true },
+  { c: '#ffe14a', v: true }, { c: '#5a7dff', v: true }, { c: '#ff3a6a', v: false },
+  { c: '#33ffd0', v: true }, { c: '#ff5a3a', v: true }, { c: '#c04aff', v: false },
+  { c: '#9aff3a', v: true }, { c: '#ff8a2a', v: true }, { c: '#ff2ab0', v: false },
+  { c: '#ff3333', v: true },
 ]
 function Neon({ L }: { L: Layout }) {
   const items = useMemo(() => L.signs.slice(0, 28).map((sg) => {
     const s = SIGNS[sg.k % SIGNS.length]
-    const mat = applyCutaway(new THREE.MeshBasicMaterial({ map: neonTex(s.t, s.c, s.v), toneMapped: false, color: new THREE.Color(2.2, 2.2, 2.2) }))
+    const mat = applyCutaway(new THREE.MeshBasicMaterial({ map: neonTex(THEME.signs[sg.k % THEME.signs.length], s.c, s.v), toneMapped: false, color: new THREE.Color(2.2, 2.2, 2.2) }))
     return { pos: [sg.x, s.v ? 8 + (sg.k % 3) * 2 : 5 + (sg.k % 2) * 6, sg.z] as [number, number, number], rot: sg.rot, mat, w: s.v ? 1.6 : 4.2, h: s.v ? 4.8 : 1.4 }
   }), [L])
   useEffect(() => () => items.forEach((it) => it.mat.dispose()), [items])

@@ -1,6 +1,6 @@
 // 核心玩法模拟。所有实体预分配为对象池，每帧原地更新。
 import {
-  DASH_CD, DEVOUR_CD, DIFFS, ENEMIES, EVOLVE, FORM_CD, NOVA_CD, SPEAR_CD, type Difficulty, MAX_BLOOD, MAX_MASS, NOVA_COST, SPEAR_COST, UPGRADES, LEVELS, saveUnlocked, type DiffDef,
+  DASH_CD, DEVOUR_CD, DIFFS, ENEMIES, EVOLVE, FORM_CD, NOVA_CD, SPEAR_CD, type Difficulty, MAX_BLOOD, MAX_MASS, NOVA_COST, SPEAR_COST, UPGRADES, LAST_LEVEL, LEVELS, saveUnlocked, type DiffDef,
   type EnemyDef, type EnemyType, type UpgradeDef,
 } from './config'
 import { ARENA, PYLONS, clampWalkable, isWalkable, losClear, pathClear, pointInObstacle, pushOutObstacles, randomPlazaPoint, setArena } from './arena'
@@ -14,6 +14,9 @@ import { audio } from './audio'
 import { down, hit, input } from './input'
 import { angleDiff, clamp, dampAngle, distToSegment, pick, rand, shuffle, TAU } from './math'
 import { store, type Phase } from './store'
+import { THEME } from '../theme'
+
+const TX = THEME.world
 
 // ═══════════════════════ 类型 ═══════════════════════
 type EState = 'lungeWind' | 'lunge' | 'fuse' | 'chase' | 'windup' | 'strike' | 'recover' | 'charge' | 'chargeWind' | 'stun' | 'stagger' | 'grabbed' | 'drop' | 'shoot' | 'dodge'
@@ -183,7 +186,7 @@ export function setPhase(phase: Phase) {
 
 export function newGame(level = store.get().level) {
   world.diff = store.get().difficulty
-  world.level = Math.max(0, Math.min(LEVELS.length - 1, level))
+  world.level = Math.max(0, Math.min(LAST_LEVEL, level))
   const base = DIFFS[world.diff], lv = L()
   DD = { ...base, hp: base.hp * lv.hp, dmg: base.dmg * lv.dmg, bullet: base.bullet * lv.bullet }
   store.set({ level: world.level, justUnlocked: -1, runCoins: 0, runTickets: 0 })
@@ -476,7 +479,7 @@ function damageBoss(dmg: number, crit = false, heavy = false) {
     if (b.poise >= b.poiseMax) {
       b.poise = 0; b.state = 'stun'; b.t = 0
       clearBossAttacks()
-      banner('破防！', '首领失衡——全力输出', 'clear')
+      banner(TX.poiseBreak.title, TX.poiseBreak.sub, 'clear')
       slow(0.5, 0.25); shake(0.7); audio.explosion(true)
       addGlow(b.x, 3, b.z, 40, 12, 3, 2, 0.6, 0.35, 0.8, 10)
     }
@@ -484,7 +487,7 @@ function damageBoss(dmg: number, crit = false, heavy = false) {
   if (b.phase === 1 && b.hp < b.maxHp * 0.5) {
     b.phase = 2; b.state = 'rage'; b.t = 0
     clearBossAttacks()
-    banner(`${L().boss.name.split(' · ')[0]} · 狂暴`, '它开始不惜一切代价', 'boss')
+    banner(TX.enrage.title(L().boss.name.split(' · ')[0]), TX.enrage.sub, 'boss')
     audio.roar(0.8)
   }
   if (b.hp <= 1) {
@@ -492,7 +495,7 @@ function damageBoss(dmg: number, crit = false, heavy = false) {
     clearBossAttacks()
     for (const e of world.enemies) if (e.active && !e.def.elite) killEnemy(e, rand(-1, 1), rand(-1, 1), 10, false)
     slow(1.2, 0.2); shake(0.9)
-    banner('处决', '靠近并按 F 吞噬净化者', 'boss')
+    banner(TX.execute.title, TX.execute.sub, 'boss')
   }
   return true
 }
@@ -518,7 +521,7 @@ function equipSlot(i: number, silent = false) {
   p.formT = 0.25
   burst(p.x + Math.sin(p.yaw) * 0.6, 1.2 * p.size, p.z + Math.cos(p.yaw) * 0.6, 24, 5)
   audio.squelch(false)
-  flashPrompt(`${WEAPONS[id].name} · ${WEAPONS[id].style}`, 1)
+  flashPrompt(TX.weaponSwitch(WEAPONS[id].name, WEAPONS[id].style), 1)
 }
 
 /** 局内从武器库/祭坛返回：按新的出战配置换装，当前武器还在就保持手上这把 */
@@ -737,7 +740,7 @@ function attackHit() {
 function throwSpear() {
   const p = P()
   if (p.spearCd > 0) return
-  if (p.blood < SPEAR_COST) { flashPrompt('血量不足——击杀敌人吸干血液'); audio.ui(); p.spearCd = 0.25; return }
+  if (p.blood < SPEAR_COST) { flashPrompt(TX.spearNoBlood); audio.ui(); p.spearCd = 0.25; return }
   p.blood -= SPEAR_COST
   p.spearCd = SPEAR_CD * p.cdMul
   const n = p.spearCount
@@ -817,7 +820,7 @@ function updatePlayer(dt: number) {
   const next = EVOLVE[p.evolve]
   if (next && p.mass >= next.mass) {
     p.evolve++
-    banner(`进化 · ${next.name}`, next.sub, 'evolve')
+    banner(TX.evolve(next.name), next.sub, 'evolve')
     audio.evolve()
     addWave(p.x, p.z, 10, 0.6, 3, 0.1, 0.1, 1.2)
     burst(p.x, 1.5 * p.size, p.z, 50, 9)
@@ -875,9 +878,9 @@ function updatePlayer(dt: number) {
 
   // 血爆
   if (hit('KeyQ') && p.novaT < 0) {
-    if (p.novaCd > 0) { flashPrompt(`血爆冷却中 ${p.novaCd.toFixed(1)}s`, 0.8); audio.ui() }
+    if (p.novaCd > 0) { flashPrompt(TX.novaCd(p.novaCd.toFixed(1)), 0.8); audio.ui() }
     else if (p.blood >= NOVA_COST) { p.blood -= NOVA_COST; p.novaT = 0; p.novaCd = NOVA_CD * p.cdMul; p.atkActive = false; audio.squelch(true) }
-    else { flashPrompt(`血爆需要 ${NOVA_COST} 血量`); audio.ui() }
+    else { flashPrompt(TX.novaNoBlood(NOVA_COST)); audio.ui() }
   }
   if (p.novaT >= 0) {
     p.novaT += dt
@@ -1010,9 +1013,9 @@ function tryDevour() {
     store.set({ prompt: null })
     return
   }
-  if (p.devourCd > 0) { flashPrompt(`吞噬冷却中 ${p.devourCd.toFixed(1)}s`, 0.8); audio.ui(); return }
+  if (p.devourCd > 0) { flashPrompt(TX.devourCd(p.devourCd.toFixed(1)), 0.8); audio.ui(); return }
   const best = findDevour()
-  if (!best) { flashPrompt('附近没有可吞噬的目标（精英需削弱至 35% 以下）', 1.4); return }
+  if (!best) { flashPrompt(TX.devourNone, 1.4); return }
   best.state = 'grabbed'; best.t = 0
   p.devourT = 0; p.devourDur = best.def.elite ? 0.95 : 0.55; p.devourTarget = best.id; p.devourBoss = false
   p.devourCd = DEVOUR_CD * p.cdMul
@@ -1067,11 +1070,11 @@ function updateDevour(dt: number) {
       store.set({ runTickets: tickets })
       // 通关：解锁下一关
       const un = store.get().unlocked
-      if (world.level + 1 < LEVELS.length && world.level + 1 > un) {
+      if (world.level + 1 <= LAST_LEVEL && world.level + 1 > un) {
         saveUnlocked(world.level + 1)
         store.set({ unlocked: world.level + 1, justUnlocked: world.level + 1 })
       }
-      banner('城市已被吞噬', 'HEMOVORE', 'evolve')
+      banner(TX.victory.title, TX.victory.sub, 'evolve')
     }
     return
   }
@@ -1365,7 +1368,7 @@ function updateEnemies(dt: number) {
       e.state = 'stun'; e.t = 1.8
       shake(0.5); audio.explosion(false)
       addGlow(e.x, 1.5, e.z, 25, 8, 3, 2.2, 0.8, 0.2, 0.5, 10)
-      flashPrompt('处刑者撞墙眩晕——趁现在！', 1.3)
+      flashPrompt(TX.bruteWall, 1.3)
     }
   }
 
@@ -1560,7 +1563,7 @@ function updateBoss(dt: number) {
         b.state = 'stun'; b.t = 0.8 // 撞墙眩晕（较短）
         shake(1); audio.explosion(true)
         addGlow(b.x, 2, b.z, 40, 10, 3, 2.2, 0.8, 0.3, 0.6, 10)
-        flashPrompt('净化者撞墙——反击！')
+        flashPrompt(TX.bossWall)
       } else if (b.t > 1.2) { b.state = 'recover'; b.t = 0; b.cd = 1 }
       break
     }
@@ -1578,7 +1581,7 @@ function updateBoss(dt: number) {
           const e = spawnEnemy(t, false)
           if (e && t === 'hunter') { e.hp = e.maxHp = 140 }
         }
-        flashPrompt('净化者呼叫增援——吞噬它们回血', 1.6)
+        flashPrompt(TX.bossSummon, 1.6)
       }
       if (b.t > 1.4) { b.state = 'chase'; b.cd = 0.8 }
       break
@@ -1593,7 +1596,7 @@ function updateBoss(dt: number) {
       break
     case 'execute':
       if (Math.random() < 0.3) spray(b.x, 2.5, b.z, rand(-1, 1), 0.6, rand(-1, 1), 3, 3, 0.5)
-      if (dist < 6 + b.radius) flashPrompt('按 F 吞噬净化者', 0.25)
+      if (dist < 6 + b.radius) flashPrompt(TX.executePrompt, 0.25)
       break
     case 'devoured':
       break
@@ -1829,7 +1832,7 @@ function updateMutators(dt: number) {
       const z = lead ? p.z + p.vz * 0.6 + rand(-2, 2) : p.z + rand(-13, 13)
       if (isWalkable(x, z)) addHazard(x, z, 3.4, 1.6 + k * 0.12, 22)
     }
-    flashPrompt('炮击预警——离开红圈', 1.2)
+    flashPrompt(TX.mortar, 1.2)
     audio.gun(0.15)
   } else if (mut === 'pylons') {
     // 净化塔：轮流放出冲击环，冲刺的无敌帧可以穿过
@@ -1856,7 +1859,7 @@ function updateSpawning(dt: number) {
   }
   if (world.killsLeft <= 0 && world.queue.length === 0 && world.betweenT < 0) {
     world.betweenT = 0
-    banner('清场', world.waveIdx + 1 < WAVES_().length ? '选择一份血之馈赠' : '有什么东西从天而降……', 'clear')
+    banner(TX.waveClear, world.waveIdx + 1 < WAVES_().length ? TX.waveClearNext : TX.waveClearBoss, 'clear')
   }
   if (world.betweenT >= 0) {
     world.betweenT += dt
@@ -1926,7 +1929,7 @@ function pushUI() {
     for (const e of world.enemies) {
       if (!e.active || e.state === 'drop') continue
       const ok = !e.def.elite || e.hp / e.maxHp <= 0.35 || (e.state === 'stun' && e.hp / e.maxHp <= 0.5)
-      if (e.def.elite && ok && Math.hypot(e.x - p.x, e.z - p.z) < R + e.def.radius) { prompt = `按 F 吞噬「${e.def.name}」`; break }
+      if (e.def.elite && ok && Math.hypot(e.x - p.x, e.z - p.z) < R + e.def.radius) { prompt = TX.devourElite(e.def.name); break }
     }
   }
   store.set({
@@ -1950,7 +1953,7 @@ function pushUI() {
 
 export const devAPI = {
   coins(n = 1000) { const m = cloneMeta(store.get().meta); m.coins += n; saveMeta(m); store.set({ meta: m }) },
-  level(i: number, play = false) { store.set({ level: i, unlocked: Math.max(store.get().unlocked, i) }); if (play) newGame(i) },
+  level(i: number, play = false) { i = Math.min(i, LAST_LEVEL); store.set({ level: i, unlocked: Math.max(store.get().unlocked, i) }); if (play) newGame(i) },
   skipWave() {
     for (const e of world.enemies) if (e.active) killEnemy(e, 1, 0, 5, false)
     world.queue = []; world.killsLeft = 0

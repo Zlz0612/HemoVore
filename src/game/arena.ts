@@ -1,5 +1,6 @@
 // 关卡场地：可行走区域（矩形并集）、出怪口、障碍物、主题。每关一张，开局时 setArena 切换。
 import { clamp } from './math'
+import { THEME } from '../theme'
 
 export type Rect = [number, number, number, number] // x0, x1, z0, z1
 export interface Region { r: Rect; kind: 'plaza' | 'road' }
@@ -32,7 +33,7 @@ const H = (x: number, z: number, hw: number, hd: number, kind: ObstacleKind): Ob
 // ───────── 第一关：中央广场（放大） ─────────
 const P1 = 50, A1 = 8, E1 = 70
 const ARENA_PLAZA: ArenaDef = {
-  name: '中央广场',
+  name: THEME.levels[0].place,
   regions: [
     { r: [-P1, P1, -P1, P1], kind: 'plaza' },
     { r: [-A1, A1, -E1, E1], kind: 'road' },
@@ -64,7 +65,7 @@ const ARENA_PLAZA: ArenaDef = {
 // ───────── 第二关：军管街区（井字街道 + 中央检查站） ─────────
 const S2 = [-40, 0, 40], W2 = 8, E2 = 64, Y2 = 16
 const ARENA_GRID: ArenaDef = {
-  name: '军管街区',
+  name: THEME.levels[1].place,
   regions: [
     ...S2.map((c): Region => ({ r: [c - W2, c + W2, -E2, E2], kind: 'road' })),
     ...S2.map((c): Region => ({ r: [-E2, E2, c - W2, c + W2], kind: 'road' })),
@@ -101,7 +102,7 @@ const ARENA_GRID: ArenaDef = {
 const P3 = 56, A3 = 7, E3 = 70
 export const PYLONS: [number, number][] = [[-26, -26], [26, -26], [-26, 26], [26, 26]]
 const ARENA_HUB: ArenaDef = {
-  name: '净化中枢',
+  name: THEME.levels[2].place,
   regions: [
     { r: [-P3, P3, -P3, P3], kind: 'plaza' },
     { r: [-A3, A3, -E3, E3], kind: 'road' },

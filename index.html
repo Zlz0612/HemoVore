@@ -7,6 +7,8 @@
     <title>血噬 HemoVore</title>
     <meta name="claude:search" content="血噬 HemoVore 是一款网页 3D 动作肉鸽游戏 demo：在夜晚都市广场中操控血肉怪物撕碎敌人、吸收地面血泊、吞噬敌人并不断变大。用键盘移动、鼠标瞄准，用血爪、血刃、血矛和血爆战斗，四波敌人后迎战首领。风格黑暗、霓虹夜景、血液飞溅，类似虐杀原形式的爽快割草动作游戏。" />
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cpath d='M32 4C24 20 12 30 12 42a20 20 0 0 0 40 0C52 30 40 20 32 4z' fill='%23b00018'/%3E%3C/svg%3E" />
+    <!-- 修仙版：主脚本加载完之前先不显示原版的标题和图标，之后由 src/theme/index.ts 换成正式的 -->
+    <script>if (new URLSearchParams(location.search).get('theme') === 'xianxia') { document.title = '修仙版'; document.querySelector('link[rel="icon"]').href = 'data:,' }</script>
   </head>
   <body>
     <div id="root"></div>
