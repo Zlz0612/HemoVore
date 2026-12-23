@@ -1,6 +1,8 @@
 // 原版《血噬》：都市血肉怪物。文案和颜色与换皮前完全一致。
 import type { Theme } from './types'
 
+const LIGHT = { sky: 4.4, key: 4.2, rim: 0.9, ambient: 0.65 }
+
 export const hemo: Theme = {
   id: 'hemo',
   storage: 'hemo-',
@@ -214,6 +216,25 @@ export const hemo: Theme = {
   },
 
   colors: {
+    fx: {
+      blink: [3.4, 0.1, 0.1], muzzle: [3.2, 0.25, 0.2],
+      slamWave: [2.5, 0.12, 0.1], slamSpark: [2.8, 0.8, 0.2],
+      novaOuter: [3, 0.15, 0.12], novaInner: [4, 0.4, 0.3],
+      evolve: [3, 0.1, 0.1], devour: [3, 0.1, 0.1],
+      devourBossOuter: [3, 0.1, 0.1], devourBossInner: [4, 0.5, 0.3],
+      spearTrail: [2.5, 0.05, 0.05], boltTrail: [3, 0.15, 0.1],
+      burst: [3, 0.1, 0.1],
+      devourHint: [3, 1.4, 0.2], absorb: [2.2, 0.05, 0.08],
+      bossLandWave: [3, 2, 3], bossLandSpark: [2, 2.5, 3],
+      bossSlamWave: [3, 2.2, 3], bossSlamSpark: [2.5, 2.2, 3],
+      bossBeamCharge: [2, 2.5, 3.5], bossBeamSpark: [2, 2.6, 3.5],
+      bossSummon: [2, 2, 3], bossRage: [3, 0.4, 0.2],
+      shockRing: [2.5, 2.2, 3.2],
+    },
+    liquid: { base: '#3a0207', emissive: '#ff0a1e' },
+    decal: { edge: [0.20, 0.005, 0.009], core: [0.045, 0, 0.003], dry: [0.06, 0.012, 0.01], sheen: [0.05, 0.012, 0.02], glow: [0, 0, 0] },
+    pickup: { shape: 'coin', color: '#ffc040', emissive: [1.6, 0.9, 0.15], line: '#7a4a00' },
+    dangerShade: 0,
     enemyBody: { thug: [0.16, 0.24, 0.46], gunner: [0.3, 0.32, 0.16], brute: [0.34, 0.34, 0.38], hunter: [0.2, 0.12, 0.26], bomber: [0.55, 0.28, 0.06] },
     enemyAccent: { thug: [0.3, 1.8, 3.0], gunner: [3.0, 2.2, 0.3], brute: [3.2, 0.9, 0.1], hunter: [3.0, 0.15, 2.2], bomber: [4.0, 1.4, 0.1] },
     weapon: {
@@ -224,9 +245,9 @@ export const hemo: Theme = {
     weaponRarity: { base: '#c9b9b9', rare: '#4da6ff', epic: '#c86bff', legend: '#ffb347' },
   },
   atmos: [
-    { bg: '#07040b', fog: '#1a1424', fogD: 0.0075, sky: '#8a9ad0', ground: '#3a2028', key: '#c0ccff', rim: '#ff7a5a' },
-    { bg: '#04060a', fog: '#121a22', fogD: 0.0105, sky: '#7aa8c0', ground: '#2a2420', key: '#b8e0ff', rim: '#ffb040' },
-    { bg: '#0b0305', fog: '#2a0c10', fogD: 0.0085, sky: '#c08a90', ground: '#401418', key: '#ffd0c0', rim: '#ff3040' },
+    { bg: '#07040b', fog: '#1a1424', fogD: 0.0075, sky: '#8a9ad0', ground: '#3a2028', key: '#c0ccff', rim: '#ff7a5a', light: LIGHT },
+    { bg: '#04060a', fog: '#121a22', fogD: 0.0105, sky: '#7aa8c0', ground: '#2a2420', key: '#b8e0ff', rim: '#ffb040', light: LIGHT },
+    { bg: '#0b0305', fog: '#2a0c10', fogD: 0.0085, sky: '#c08a90', ground: '#401418', key: '#ffd0c0', rim: '#ff3040', light: LIGHT },
   ],
   render: {},
 }

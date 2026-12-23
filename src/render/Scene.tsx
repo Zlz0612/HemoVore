@@ -188,10 +188,10 @@ export function Scene() {
       <fogExp2 attach="fog" args={[A.fog, A.fogD]} key={A.fog} />
       {demo ? (
         <>
-          <hemisphereLight args={[A.sky, A.ground, 4.4]} key={'d' + A.sky} />
-          <directionalLight color={A.key} intensity={4.2} position={[-30, 50, 25]} />
-          <directionalLight color={A.rim} intensity={0.9} position={[30, 20, -40]} />
-          <ambientLight intensity={0.65} />
+          <hemisphereLight args={[A.sky, A.ground, A.light.sky]} key={'d' + A.sky} />
+          <directionalLight color={A.key} intensity={A.light.key} position={[-30, 50, 25]} />
+          <directionalLight color={A.rim} intensity={A.light.rim} position={[30, 20, -40]} />
+          <ambientLight intensity={A.light.ambient} />
         </>
       ) : (
         <>

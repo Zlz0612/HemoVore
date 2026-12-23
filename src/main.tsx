@@ -7,7 +7,7 @@ import { UI } from './ui/HUD'
 import { bindInput } from './game/input'
 import { devAPI, world } from './game/world'
 import { input } from './game/input'
-import { applyTheme } from './theme'
+import { THEME, applyTheme } from './theme'
 import './styles.css'
 
 applyTheme()
@@ -36,4 +36,7 @@ function App() {
   )
 }
 
-createRoot(document.getElementById('root')!).render(<App />)
+const mount = () => createRoot(document.getElementById('root')!).render(<App />)
+// 主题自带样式和字体时等它们就绪再显示，避免先闪一下原版界面；加载失败也照常进入
+if (THEME.load) THEME.load().catch((e) => console.warn('[theme]', e)).then(mount)
+else mount()

@@ -1,0 +1,114 @@
+/* 修仙版界面：墨色半透明底、淡金细线、宣纸白文字、青碧高亮。
+   只覆盖 styles.css 的设计令牌，外加边框和书法字的字号微调。气血、受伤、危险仍用 styles.css 里的朱红。 */
+:root[data-theme="xianxia"] {
+  --blood: #0f5f55;
+  --blood-hi: #5ce8cb;
+  --blood-glow: rgba(60, 220, 190, .42);
+  --blood-dk: #06302c;
+  --ink: #0c1518;
+  --ink-0: rgba(8, 14, 17, .92);
+  --ink-1: rgba(12, 20, 24, .84);
+  --ink-2: rgba(20, 32, 36, .88);
+  --line: rgba(214, 186, 124, .34);
+  --line-hi: rgba(226, 198, 134, .78);
+  --bone: #efe9da;
+  --bone-dim: #d3cebf;
+  --mute: #a3aca4;
+  --faint: #7d8983;
+  --gold: #e8c878;
+  --gold-glow: rgba(232, 200, 120, .5);
+  --white: #fffaf0;
+  --shadow: #050a0c;
+
+  --boss-hi: #ffe9ae;
+  --boss-mid: #d29a34;
+  --boss-lo: #6a4210;
+  --boss-line: rgba(240, 206, 130, .6);
+  --boss-glow: rgba(240, 190, 90, .55);
+  --boss-ink: #ffefc4;
+  --boss-dk: #3a2408;
+  --rage: #ff8a4a;
+  --rage-glow: rgba(255, 110, 40, .6);
+
+  --slot: rgba(6, 12, 14, .86);
+  --juice-lo: #11685c;
+  --juice: linear-gradient(90deg, #0f5a50, #2cc7a8 70%, #8df5de);
+  --hint: linear-gradient(90deg, #1fb497, #7df2da);
+  --coin: #bfeee0;
+
+  --banner-bg: rgba(8, 24, 26, .78);
+  --evolve-dk: #3a2a0a;
+  --title-fill: linear-gradient(180deg, #fffaf0 0%, #d8efe4 45%, #58c9b2 100%);
+  --title-dk: #06201e;
+
+  --veil-title: radial-gradient(ellipse at center, rgba(8, 16, 19, .34), rgba(8, 14, 17, .84) 78%);
+  --veil-levels: radial-gradient(ellipse at center, rgba(8, 16, 19, .62), rgba(7, 12, 15, .93) 78%);
+  --veil-modal: radial-gradient(ellipse at center, rgba(10, 24, 26, .72), rgba(7, 12, 15, .92));
+  --veil-arsenal: radial-gradient(ellipse at center, rgba(12, 24, 27, .86), rgba(7, 12, 15, .97) 80%);
+  --veil-reveal: rgba(7, 12, 15, .88);
+
+  --panel-level: linear-gradient(180deg, rgba(22, 36, 40, .92), rgba(9, 15, 18, .96));
+  --panel-card: linear-gradient(180deg, rgba(24, 40, 44, .95), rgba(10, 16, 19, .98));
+  --panel-weapon: linear-gradient(180deg, rgba(22, 36, 40, .9), rgba(9, 15, 18, .95));
+  --panel-detail: linear-gradient(180deg, rgba(20, 33, 37, .92), rgba(9, 15, 18, .96));
+  --panel-lo: rgba(9, 15, 18, .96);
+  --panel-stat: rgba(18, 30, 34, .78);
+  --panel-slot: rgba(14, 24, 27, .84);
+  --card-back: repeating-linear-gradient(45deg, #12312f 0 8px, #0c2023 8px 16px);
+
+  --btn-start: linear-gradient(180deg, #1f9482, #0b4a42);
+  --btn-menu: rgba(18, 30, 34, .84);
+  --btn-menu-hover: rgba(22, 84, 76, .8);
+  --btn-primary: linear-gradient(180deg, #1c8576, #0b4a42);
+  --btn-soft: rgba(14, 24, 27, .72);
+  --btn-soft-line: rgba(214, 186, 124, .4);
+  --btn-soft-hover: rgba(24, 48, 50, .78);
+  --btn-soft-on: linear-gradient(180deg, rgba(28, 128, 112, .6), rgba(10, 54, 50, .7));
+  --line-faint: rgba(214, 186, 124, .16);
+  --altar-line: rgba(92, 232, 203, .5);
+  --altar-core: radial-gradient(circle, rgba(92, 232, 203, .55), rgba(12, 74, 66, .1) 70%);
+
+  --display: "Ma Shan Zheng", var(--serif);
+  --display-w: 400;
+  --cut: none;
+  /* 双线框 + 四角回纹 */
+  --fret: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='72' height='72' fill='none' stroke='%23d6ba7c' stroke-width='1.6'%3E%3Cpath d='M1 1h70v70H1z'/%3E%3Cpath id='a' d='M1 17h5V6h11v11h-6v-6M55 1v5h11v11H55v-6h6M71 55h-5v11H55V55h6v6M17 71v-5H6V55h11v6h-6'/%3E%3C/svg%3E");
+}
+
+/* ───────── 回纹边框 ───────── */
+:root[data-theme="xianxia"] :is(.vitals, .wdetail) { position: relative; }
+:root[data-theme="xianxia"] :is(.vitals, .skill, .help, .lv-card, .card, .wcard, .wdetail, .rcard-front)::after {
+  content: ""; position: absolute; inset: 3px; pointer-events: none; border: 16px solid transparent;
+  border-image: var(--fret) 22 / 16px stretch; opacity: .5;
+}
+:root[data-theme="xianxia"] :is(.vitals, .skill, .help)::after { inset: 2px; border-width: 10px; border-image-width: 10px; opacity: .42; }
+:root[data-theme="xianxia"] :is(.lv-card.on, .card:hover, .wcard.on)::after { opacity: .95; }
+
+:root[data-theme="xianxia"] .card-key { top: 12px; left: 24px; }
+:root[data-theme="xianxia"] .wdetail { padding: 30px 26px 26px; }
+:root[data-theme="xianxia"] .wcard-eq { top: 10px; right: 24px; }
+
+/* 按钮：去掉斜切，改双线 */
+:root[data-theme="xianxia"] .btn-start { clip-path: none; border-color: var(--line-hi); box-shadow: inset 0 0 0 3px rgba(6, 32, 30, .55), inset 0 0 0 4px rgba(226, 198, 134, .45), 0 0 26px -4px var(--blood-glow); }
+:root[data-theme="xianxia"] .menu button.primary { border-color: var(--line-hi); }
+:root[data-theme="xianxia"] .diff-b { transform: none; }
+:root[data-theme="xianxia"] .bar { transform: none; }
+
+/* ───────── 书法字：笔画细、字面小，放大一点并减小字距；不要假粗体 ───────── */
+:root[data-theme="xianxia"] :is(.logo-sm, .title-cn, .lv-title, .lv-name, .up-title, .end-title, .ars-title, .banner-title) { font-synthesis: none; }
+:root[data-theme="xianxia"] .logo-sm { font-size: 30px; line-height: 1; }
+:root[data-theme="xianxia"] .title-cn { font-size: clamp(110px, 16vw, 210px); letter-spacing: .04em; margin-right: -.04em; word-spacing: -.18em; }
+:root[data-theme="xianxia"] :is(.lv-title, .up-title) { font-size: 58px; line-height: 1.1; letter-spacing: .16em; margin-right: -.16em; }
+:root[data-theme="xianxia"] .lv-name { font-size: 34px; line-height: 1.1; }
+:root[data-theme="xianxia"] .ars-title { font-size: 44px; line-height: 1; letter-spacing: .14em; }
+:root[data-theme="xianxia"] .end-title { font-size: clamp(56px, 7.4vw, 100px); line-height: 1.1; letter-spacing: .1em; margin-right: -.1em; }
+:root[data-theme="xianxia"] .banner-title { font-size: clamp(46px, 6.8vw, 92px); line-height: 1.1; letter-spacing: .08em; margin-right: -.08em; }
+:root[data-theme="xianxia"] .b-clear .banner-title { font-size: clamp(38px, 5.4vw, 70px); }
+
+/* 山雾比原版亮，压在画面上的小字加一点描边 */
+:root[data-theme="xianxia"] :is(.lvl, .kills, .wslot-tip, .credit, .title-meta, .title-en, .title-tag, .title-keys) { text-shadow: 0 0 4px var(--shadow), 0 1px 2px var(--shadow); }
+:root[data-theme="xianxia"] .credit { color: var(--mute); }
+
+@media (max-height: 800px) {
+  :root[data-theme="xianxia"] .title-cn { font-size: clamp(100px, 13vw, 180px); }
+}

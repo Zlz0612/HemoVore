@@ -57,7 +57,9 @@ export const WAVES: WaveDef[] = [
 
 // ───────────────────────── 关卡 ─────────────────────────
 // 每关 = 独立场地 + 若干夜 + 终夜首领。通关第 N 关解锁第 N+1 关（进度存 localStorage）
-export interface Atmos { bg: string; fog: string; fogD: number; sky: string; ground: string; key: string; rim: string }
+export interface Atmos { bg: string; fog: string; fogD: number; sky: string; ground: string; key: string; rim: string
+  /** 风格化画面的灯光强度（写实画面用环境贴图，不读这里） */
+  light: { sky: number; key: number; rim: number; ambient: number } }
 export type Mutator = 'none' | 'mortar' | 'pylons'
 export interface LevelDef {
   id: number; name: string; place: string; desc: string

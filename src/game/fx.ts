@@ -42,6 +42,7 @@ export const mist = {
   px: new Float32Array(MAX_MIST), py: new Float32Array(MAX_MIST), pz: new Float32Array(MAX_MIST),
   vx: new Float32Array(MAX_MIST), vy: new Float32Array(MAX_MIST), vz: new Float32Array(MAX_MIST),
   life: new Float32Array(MAX_MIST), max: new Float32Array(MAX_MIST), size: new Float32Array(MAX_MIST),
+  dust: new Uint8Array(MAX_MIST), // 1 = 敌人扬起的烟尘（只影响颜色，由渲染层决定用不用）
   cursor: 0,
 }
 export const MAX_GLOW = 900
@@ -110,7 +111,7 @@ export function stream(x: number, y: number, z: number, count: number, out = 3) 
   }
 }
 
-export function addMist(x: number, y: number, z: number, count: number, speed = 1.5, size = 1.2, life = 1.1) {
+export function addMist(x: number, y: number, z: number, count: number, speed = 1.5, size = 1.2, life = 1.1, dust = false) {
   if (!Q.high) count = Math.ceil(count * 0.5)
   for (let k = 0; k < count; k++) {
     const i = mist.cursor
@@ -118,7 +119,7 @@ export function addMist(x: number, y: number, z: number, count: number, speed = 
     mist.px[i] = x + rand(-0.3, 0.3); mist.py[i] = y + rand(-0.2, 0.3); mist.pz[i] = z + rand(-0.3, 0.3)
     mist.vx[i] = rand(-speed, speed); mist.vy[i] = rand(0, speed * 0.6); mist.vz[i] = rand(-speed, speed)
     const l = life * rand(0.7, 1.3)
-    mist.life[i] = l; mist.max[i] = l; mist.size[i] = size * rand(0.6, 1.4)
+    mist.life[i] = l; mist.max[i] = l; mist.size[i] = size * rand(0.6, 1.4); mist.dust[i] = dust ? 1 : 0
   }
 }
 

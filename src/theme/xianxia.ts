@@ -204,8 +204,45 @@ export const xianxia: Theme = {
     },
   },
 
-  // 颜色和氛围 P2 再换，这一阶段先和原版相同
-  colors: hemo.colors,
-  atmos: hemo.atmos,
-  render: {},
+  // 玩家和灵力：青碧、月白、暗紫、淡金。会伤人的东西只用红、橙、赤金，两边不混用。
+  colors: {
+    fx: {
+      blink: [0.7, 3, 1.5], muzzle: [1.8, 2.6, 1.6],
+      slamWave: [0.25, 2.4, 1.8], slamSpark: [2.2, 2.0, 1.2],
+      novaOuter: [0.2, 2.8, 2.1], novaInner: [1.0, 3.6, 3.0],
+      evolve: [1.2, 3, 2.4], devour: [0.9, 0.6, 2.8],
+      devourBossOuter: [0.3, 2.8, 2.2], devourBossInner: [1.6, 0.9, 3.6],
+      spearTrail: [0.35, 2.2, 1.9], boltTrail: [0.9, 2.2, 1.4],
+      burst: [0.25, 2.6, 1.9],
+      devourHint: [0.5, 3, 2.3], absorb: [0.1, 1.7, 1.3],
+      bossLandWave: [3, 1.5, 0.35], bossLandSpark: [3, 2.2, 0.9],
+      bossSlamWave: [3, 1.2, 0.25], bossSlamSpark: [3, 1.9, 0.6],
+      bossBeamCharge: [3.2, 2.2, 0.7], bossBeamSpark: [3.2, 2, 0.5],
+      bossSummon: [2.8, 1.9, 0.7], bossRage: [3.2, 0.9, 0.2],
+      shockRing: [3.2, 0.75, 0.12],
+    },
+    liquid: { base: '#06302c', emissive: '#2fe6c2' },
+    decal: { edge: [0.012, 0.085, 0.072], core: [0.006, 0.045, 0.042], dry: [0.012, 0.05, 0.055], sheen: [0.012, 0.05, 0.045], glow: [0.02, 0.24, 0.185] },
+    pickup: { shape: 'gem', color: '#bfeee0', emissive: [0.35, 0.95, 0.75], line: '#1d5a4e' },
+    dangerShade: 0.6,
+    // 月白道袍配门派色
+    enemyBody: { thug: [0.34, 0.38, 0.42], gunner: [0.4, 0.34, 0.19], brute: [0.17, 0.18, 0.19], hunter: [0.15, 0.18, 0.3], bomber: [0.55, 0.36, 0.1] },
+    enemyAccent: { thug: [2.2, 1.9, 1.4], gunner: [3, 2.2, 0.3], brute: [3.2, 0.9, 0.1], hunter: [3, 0.35, 0.7], bomber: [4, 1.4, 0.1] },
+    weapon: {
+      claw: [0.2, 2.9, 2.1], blade: [1.9, 2.4, 3], whip: [1.1, 0.4, 3], fangs: [0.7, 3, 0.7],
+      maul: [2.5, 2.05, 1.1], scythe: [2.5, 0.7, 2.7], lance: [0.25, 1.5, 3.2], cannon: [1.9, 2.6, 1.5],
+    },
+    rarity: { common: '#c9c6b4', rare: '#4fe0c0', epic: '#b99af2' },
+    weaponRarity: { base: '#c9c6b4', rare: '#4fe0c0', epic: '#b99af2', legend: '#e8c878' },
+  },
+  atmos: [
+    { bg: '#22343a', fog: '#3d5258', fogD: 0.009, sky: '#b8d4d0', ground: '#1b2a30', key: '#ffe2b0', rim: '#7fd0c0', light: { sky: 6.2, key: 3.2, rim: 1.6, ambient: 0.9 } },
+    hemo.atmos[1], hemo.atmos[2], // 未开放
+  ],
+  render: {
+    Blood: () => import('../render/xianxia/Blood'),
+    Player: () => import('../render/xianxia/Player'),
+    Boss: () => import('../render/xianxia/Boss'),
+  },
+  load: () => import('./xianxia.load').then((m) => m.ready),
 }

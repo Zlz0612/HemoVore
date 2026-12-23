@@ -1,4 +1,8 @@
 import * as THREE from 'three'
+import { THEME } from '../theme'
+
+const C = THEME.colors
+const v3 = (c: readonly [number, number, number]) => new THREE.Vector3(...c)
 
 export const shared = {
   time: { value: 0 },
@@ -55,9 +59,9 @@ float vnoise(vec2 p){ vec2 i = floor(p), f = fract(p); vec2 u = f*f*(3.-2.*f);
 float fbm(vec2 p){ float v = 0., a = .5; for(int i=0;i<4;i++){ v += a*vnoise(p); p = p*2.03 + 17.1; a *= .5; } return v; }
 `
 
-// ───────── 液态血材质（血刃、血爪、血矛、血棘）：Standard + 流动发光脉络 ─────────
+// ───────── 液态材质（武器、飞矛、地刺）：Standard + 流动发光脉络，颜色来自主题 ─────────
 export function makeBloodLiquid(emissiveBoost = 1) {
-  const m = new THREE.MeshStandardMaterial({ color: '#3a0207', roughness: 0.12, metalness: 0.35, emissive: '#ff0a1e', emissiveIntensity: 1 })
+  const m = new THREE.MeshStandardMaterial({ color: C.liquid.base, roughness: 0.12, metalness: 0.35, emissive: C.liquid.emissive, emissiveIntensity: 1 })
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uTime = shared.time
     sh.uniforms.uBoost = { value: emissiveBoost }
@@ -76,7 +80,7 @@ export function makeBloodLiquid(emissiveBoost = 1) {
 }
 
 // ───────── 地面血迹：程序化形状 + 湿润高光 + 随时间干涸 ─────────
-/** stylized = true：第一版（Demo 模式）的鲜红配色 */
+/** stylized = true：风格化画面，颜色来自主题；false：写实版的干血配色 */
 export function makeDecalMaterial(stylized = false) {
   const m = makeDecalBase()
   if (stylized) m.defines = { STYLIZED: '' }
@@ -93,7 +97,11 @@ function makeDecalBase() {
     polygonOffsetFactor: -2,
     polygonOffsetUnits: -2,
     fog: true,
-    uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { uLightDir: { value: new THREE.Vector3(-0.4, 1, 0.35).normalize() } }]),
+    uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, {
+      uLightDir: { value: new THREE.Vector3(-0.4, 1, 0.35).normalize() },
+      uEdge: { value: v3(C.decal.edge) }, uCore: { value: v3(C.decal.core) }, uDry: { value: v3(C.decal.dry) },
+      uSheen: { value: v3(C.decal.sheen) }, uGlow: { value: v3(C.decal.glow) },
+    }]),
     vertexShader: /* glsl */ `
       attribute float aBirth; attribute float aSeed; attribute float aAlpha;
       varying vec2 vUv; varying float vBirth; varying float vSeed; varying float vAlpha; varying vec3 vWorld;
@@ -108,6 +116,7 @@ function makeDecalBase() {
       }`,
     fragmentShader: /* glsl */ `
       uniform float uTime; uniform vec3 uCamPos; uniform vec3 uLightDir;
+      uniform vec3 uEdge, uCore, uDry, uSheen, uGlow;
       varying vec2 vUv; varying float vBirth; varying float vSeed; varying float vAlpha; varying vec3 vWorld;
       #include <fog_pars_fragment>
       ${NOISE}
@@ -139,11 +148,13 @@ function makeDecalBase() {
         float dry = clamp(age / 50.0, 0.0, 1.0);
         // 颜色：边缘薄 → 鲜红，中心厚 → 暗紫红
         #ifdef STYLIZED
-        vec3 col = mix(vec3(0.20, 0.005, 0.009), vec3(0.045, 0.0, 0.003), h);
-        col = mix(col, vec3(0.06, 0.012, 0.01), dry * 0.75);
+        vec3 col = mix(uEdge, uCore, h);
+        col = mix(col, uDry, dry * 0.75);
+        vec3 sheen = uSheen;
         #else
         vec3 col = mix(vec3(0.16, 0.006, 0.006), vec3(0.03, 0.001, 0.002), h);
         col = mix(col, vec3(0.05, 0.016, 0.008), dry * 0.85);
+        vec3 sheen = vec3(0.05, 0.012, 0.02);
         #endif
         // 伪法线（屏幕空间导数），用于湿润高光
         float hh = h * 0.5 + (fbm(p * 7.0 + vSeed) - 0.5) * 0.06 * h;
@@ -153,9 +164,14 @@ function makeDecalBase() {
         vec3 H = normalize(L + V);
         float spec = pow(max(dot(N, H), 0.0), 220.0) * 0.35 * h * (1.0 - dry * 0.9);
         float fres = pow(1.0 - max(dot(N, V), 0.0), 4.0);
-        col += spec * vec3(1.0, 0.8, 0.76) + fres * vec3(0.05, 0.012, 0.02) * (1.0 - dry);
+        col += spec * vec3(1.0, 0.8, 0.76) + fres * sheen * (1.0 - dry);
         // 边缘一圈略深（表面张力形成的边）
         col *= mix(0.7, 1.0, smoothstep(0.0, 0.04, field));
+        #if defined(STYLIZED) && ${C.decal.glow.some((v) => v > 0) ? 1 : 0}
+        // 发光残痕：沿边缘和内部纹路发亮，刚落地最亮，随后变暗
+        float lit = smoothstep(0.0, 0.05, field) * exp(-field * 9.0) + 0.7 * smoothstep(0.45, 0.8, fbm(p * 5.0 + vSeed)) * h;
+        col += uGlow * lit * (0.45 + 1.4 * exp(-age * 2.2));
+        #endif
         gl_FragColor = vec4(col, mask * vAlpha * (0.82 + 0.18 * h) * (1.0 - drain));
         #include <fog_fragment>
       }`,
@@ -245,10 +261,23 @@ export function makeRingMaterial() {
   })
 }
 
+/**
+ * 地面预警的混合方式。颜色所有主题一样；dangerShade > 0 时先压暗底下的画面再叠加，
+ * 这样预警不会被铺满地面的特效冲淡成别的颜色。0 = 纯加色（原版）。
+ */
+const danger = C.dangerShade > 0
+  ? { blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor } as const
+  : { blending: THREE.AdditiveBlending } as const
+/** 预警的绘制次序：压暗时要画在灵力特效之后 */
+export const DANGER_ORDER = C.dangerShade > 0 ? 8 : 3
+/** 直线预警的压暗在末端跟着淡出 */
+const FADE = C.dangerShade > 0 ? ' * (1.0 - smoothstep(0.85, 1.0, vUv.y))' : ''
+const DANGER_ALPHA = C.dangerShade > 0 ? C.dangerShade.toFixed(2) : '1.0'
+
 // ───────── 地面警示：圆形 ─────────
 export function makeTelegraphMaterial() {
   return new THREE.ShaderMaterial({
-    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false,
+    transparent: true, depthWrite: false, ...danger, toneMapped: false,
     uniforms: { uTime: shared.time },
     vertexShader: /* glsl */ `
       attribute vec2 aTel; // prog, colorKind
@@ -266,7 +295,7 @@ export function makeTelegraphMaterial() {
         float fill = step(r, vT.x) * 0.22 + smoothstep(vT.x - 0.04, vT.x, r) * step(r, vT.x) * 0.8;
         float stripes = 0.05 * step(0.5, fract((vP.x + vP.y) * 4.0 - uTime * 2.0));
         float pulse = 0.75 + 0.25 * sin(uTime * 18.0);
-        gl_FragColor = vec4(col * (rim * pulse + fill + stripes) , 1.0);
+        gl_FragColor = vec4(col * (rim * pulse + fill + stripes), ${DANGER_ALPHA});
       }`,
   })
 }
@@ -274,7 +303,7 @@ export function makeTelegraphMaterial() {
 // ───────── 地面警示：直线（冲锋 / 激光 / 瞄准） ─────────
 export function makeLineMaterial() {
   return new THREE.ShaderMaterial({
-    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false,
+    transparent: true, depthWrite: false, ...danger, toneMapped: false,
     vertexShader: /* glsl */ `
       attribute float aProg;
       varying vec2 vUv; varying float vProg;
@@ -287,7 +316,7 @@ export function makeLineMaterial() {
         float e = smoothstep(0.75, 1.0, edge) * 0.9;
         float fill = step(vUv.y, vProg) * 0.35;
         float a = (e + fill + 0.08) * (1.0 - smoothstep(0.85, 1.0, vUv.y));
-        gl_FragColor = vec4(vec3(2.6, 0.12, 0.05) * a, 1.0);
+        gl_FragColor = vec4(vec3(2.6, 0.12, 0.05) * a, ${DANGER_ALPHA}${FADE});
       }`,
   })
 }

@@ -37,7 +37,7 @@ const hemo = await load('hemo')
 const xian = await load('xianxia')
 
 // ───────── 1. 逐项比较 ─────────
-const LEVEL = String.raw`(name|place|desc|size|feature|closed|waves\.\d+\.(title|sub)|boss\.(name|sub)|atmos\.(bg|fog|fogD|sky|ground|key|rim)|arena\.name)`
+const LEVEL = String.raw`(name|place|desc|size|feature|closed|waves\.\d+\.(title|sub)|boss\.(name|sub)|atmos\.(bg|fog|fogD|sky|ground|key|rim|light\.(sky|key|rim|ambient))|arena\.name)`
 const WEAPON = String.raw`(name|style|desc|icon|color\.\d)`
 const ALLOW = [
   String.raw`config\.ENEMIES\.\w+\.(name|body\.\d|accent\.\d)`,
@@ -77,7 +77,7 @@ if (opened(xian) !== 'true,false,false/0') fail('关卡', `修仙版应只开放
 
 // 玩法代码在 world.ts 里，函数内部的写法逐项比较也看不出来，所以限制 src/game 只能用这几种固定写法取主题
 const KEY_USE = String.raw`storage \+ '(?:diff|meta|unlocked)'`
-const TAKES = { 'world.ts': 'world', 'store.ts': KEY_USE, 'meta.ts': KEY_USE, 'arena.ts': String.raw`levels\[\d\]\.place`, 'weapons.ts': '(?:weapons|colors|weaponRarity)', 'config.ts': `(?:colors|enemies|levels|atmos|diffs|stages|upgrades|${KEY_USE})` }
+const TAKES = { 'world.ts': String.raw`(?:world|colors\.fx)`, 'store.ts': KEY_USE, 'meta.ts': KEY_USE, 'arena.ts': String.raw`levels\[\d\]\.place`, 'weapons.ts': '(?:weapons|colors|weaponRarity)', 'config.ts': `(?:colors|enemies|levels|atmos|diffs|stages|upgrades|${KEY_USE})` }
 for (const f of fs.readdirSync(path.join(root, 'src/game'))) {
   const s = stripComments(fs.readFileSync(path.join(root, 'src/game', f), 'utf8'))
   for (const [all, names, from] of s.matchAll(/import\s+([^'"]*?)\s+from\s+['"]([^'"]*theme[^'"]*)['"]/g)) {
@@ -123,7 +123,7 @@ function collect(v, at, out) {
   else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) collect(x, `${at}.${k}`, out)
   return out
 }
-const { render: _r, ...texts } = xian.theme
+const { render: _r, load: _l, ...texts } = xian.theme
 const strings = collect(texts, 'theme', [])
 for (const [at, s] of strings) {
   const t = s.replace(/\s+/g, '') // 「血 噬」这类带空格的也要查出来
@@ -132,7 +132,7 @@ for (const [at, s] of strings) {
   if (/undefined|null|\[object/.test(s)) fail('残留词', `${at} 有缺失的值：${s}`)
 }
 // 原版有字、修仙版却留空或写了占位词，就是漏写（未开放的关卡除外）
-const { render: _h, ...hemoTexts } = hemo.theme
+const { render: _h, load: _hl, ...hemoTexts } = hemo.theme
 const had = new Map(collect(hemoTexts, 'theme', []))
 for (const [at, s] of strings) {
   const lv = at.match(/^theme\.levels\.(\d)/)

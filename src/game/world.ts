@@ -17,6 +17,7 @@ import { store, type Phase } from './store'
 import { THEME } from '../theme'
 
 const TX = THEME.world
+const FX = THEME.colors.fx
 
 // ═══════════════════════ 类型 ═══════════════════════
 type EState = 'lungeWind' | 'lunge' | 'fuse' | 'chase' | 'windup' | 'strike' | 'recover' | 'charge' | 'chargeWind' | 'stun' | 'stagger' | 'grabbed' | 'drop' | 'shoot' | 'dodge'
@@ -622,7 +623,7 @@ function blinkStrike(def: AttackDef, dmg: number) {
   }
   const b = world.boss
   if (b.active && distToSegment(b.x, b.z, x0, z0, x1, z1) < 1.4 + b.radius) { b.swingHit = p.swingId; damageBoss(dmg, false, true) }
-  addSlash((x0 + x1) / 2, 1.1 * p.size, (z0 + z1) / 2, p.yaw, 0.4, Math.max(2, d * 0.6), 0.22, 1, 0.3, 3.4, 0.1, 0.1)
+  addSlash((x0 + x1) / 2, 1.1 * p.size, (z0 + z1) / 2, p.yaw, 0.4, Math.max(2, d * 0.6), 0.22, 1, 0.3, ...FX.blink)
   audio.dash()
   if (hits) { stop(0.06); shake(0.25) }
 }
@@ -641,7 +642,7 @@ function fireShots(def: AttackDef, dmg: number) {
     s.hits.length = 0
   }
   const fx = Math.sin(p.yaw), fz = Math.cos(p.yaw)
-  addGlow(p.x + fx * 1.2 * p.size, 1.3 * p.size, p.z + fz * 1.2 * p.size, sh.n > 1 ? 14 : 5, sh.n > 1 ? 7 : 4, 3.2, 0.25, 0.2, 0.22, 0.18)
+  addGlow(p.x + fx * 1.2 * p.size, 1.3 * p.size, p.z + fz * 1.2 * p.size, sh.n > 1 ? 14 : 5, sh.n > 1 ? 7 : 4, ...FX.muzzle, 0.22, 0.18)
   spray(p.x + fx * p.size, 1.3 * p.size, p.z + fz * p.size, fx, 0.15, fz, sh.n > 1 ? 16 : 5, 9, 0.25)
   if (def.lunge < 0) { p.vx += fx * def.lunge; p.vz += fz * def.lunge }
   kick(-fx, -fz, sh.n > 1 ? 0.6 : 0.18)
@@ -714,11 +715,11 @@ function attackHit() {
   if (full) {
     addSlash(p.x, sy * 0.6, p.z, p.yaw, TAU, R, 0.28, def.swing >= 0 ? 1 : -1, wd.slashW, cr, cg, cb)
     if (def.anim === 'slam') {
-      addWave(p.x, p.z, R * 1.1, 0.35, 2.5, 0.12, 0.1, 1)
+      addWave(p.x, p.z, R * 1.1, 0.35, ...FX.slamWave, 1)
       const n = wd.id === 'maul' ? 16 : 8
       for (let k = 0; k < n; k++) { const a = (k / n) * TAU + rand(-0.2, 0.2); addSpike(p.x + Math.cos(a) * R * 0.55, p.z + Math.sin(a) * R * 0.55, 1.2 * p.size * (wd.id === 'maul' ? 1.5 : 1), 0.02, 0.45) }
       burst(p.x, 0.2, p.z, 10, 6)
-      if (wd.id === 'maul') { addMist(p.x, 0.4, p.z, 10, 4, 1.6); addGlow(p.x, 0.3, p.z, 24, 9, 2.8, 0.8, 0.2, 0.3, 0.5, 10) }
+      if (wd.id === 'maul') { addMist(p.x, 0.4, p.z, 10, 4, 1.6); addGlow(p.x, 0.3, p.z, 24, 9, ...FX.slamSpark, 0.3, 0.5, 10) }
     }
   } else if (!def.blink) {
     const thrust = def.anim === 'thrust'
@@ -786,8 +787,8 @@ function doNova() {
       addSpike(p.x + Math.cos(a) * r, p.z + Math.sin(a) * r, rand(1.6, 3.2) * (1 - r / R * 0.4) * Math.sqrt(p.size), r / 28, 0.75)
     }
   }
-  addWave(p.x, p.z, R * 1.15, 0.5, 3, 0.15, 0.12, 1.4)
-  addWave(p.x, p.z, R * 0.7, 0.35, 4, 0.4, 0.3, 0.8)
+  addWave(p.x, p.z, R * 1.15, 0.5, ...FX.novaOuter, 1.4)
+  addWave(p.x, p.z, R * 0.7, 0.35, ...FX.novaInner, 0.8)
   burst(p.x, 0.5, p.z, 120, 14, 0.05, 0.16)
   addMist(p.x, 0.6, p.z, 20, 6, 2)
   for (let k = 0; k < 14; k++) { const a = rand(0, TAU), r = rand(1, R); addDecal(p.x + Math.cos(a) * r, p.z + Math.sin(a) * r, rand(0.8, 2.2)) }
@@ -822,7 +823,7 @@ function updatePlayer(dt: number) {
     p.evolve++
     banner(TX.evolve(next.name), next.sub, 'evolve')
     audio.evolve()
-    addWave(p.x, p.z, 10, 0.6, 3, 0.1, 0.1, 1.2)
+    addWave(p.x, p.z, 10, 0.6, ...FX.evolve, 1.2)
     burst(p.x, 1.5 * p.size, p.z, 50, 9)
     slow(0.6, 0.3); shake(0.6)
     world.zoomPunch = 0.5
@@ -1049,8 +1050,8 @@ function updateDevour(dt: number) {
       b.active = false
       for (let i = 0; i < 5; i++) burst(b.x + rand(-2, 2), rand(1, 5), b.z + rand(-2, 2), 80, 16, 0.06, 0.18)
       addMist(b.x, 3, b.z, 40, 6, 3, 2)
-      addWave(b.x, b.z, 22, 0.9, 3, 0.1, 0.1, 2)
-      addWave(b.x, b.z, 14, 0.6, 4, 0.5, 0.3, 1)
+      addWave(b.x, b.z, 22, 0.9, ...FX.devourBossOuter, 2)
+      addWave(b.x, b.z, 14, 0.6, ...FX.devourBossInner, 1)
       for (let i = 0; i < 30; i++) { const a = rand(0, TAU), r = rand(0, 12); addDecal(b.x + Math.cos(a) * r, b.z + Math.sin(a) * r, rand(1, 3.5)) }
       addPool(b.x, b.z, 80)
       audio.explosion(true); audio.squelch(true); audio.evolve()
@@ -1104,7 +1105,7 @@ function updateDevour(dt: number) {
     killEnemy(e, fx, fz, 0, true)
     audio.squelch(true)
     stop(0.07); shake(0.5)
-    addWave(p.x, p.z, 4 * p.size, 0.35, 3, 0.1, 0.1, 0.8)
+    addWave(p.x, p.z, 4 * p.size, 0.35, ...FX.devour, 0.8)
     // 吞噬冲击：震退周围
     for (const o of world.enemies) {
       if (!o.active) continue
@@ -1243,7 +1244,7 @@ function updateEnemies(dt: number) {
         break
       case 'charge': {
         mvx = e.dx * 19; mvz = e.dz * 19
-        if (Math.random() < 0.7) addMist(e.x, 0.3, e.z, 1, 0.5, 0.9, 0.4)
+        if (Math.random() < 0.7) addMist(e.x, 0.3, e.z, 1, 0.5, 0.9, 0.4, true)
         if (dist < def.radius * def.scale * 0.8 + pr && p.iframe <= 0) {
           hurtPlayer(def.dmg, e.x - e.dx, e.z - e.dz, 20)
           e.state = 'recover'; e.t = 0.8; e.attackAnim = 0
@@ -1293,7 +1294,7 @@ function updateEnemies(dt: number) {
           // 玩家攻击贴近时闪避
           if (p.atkActive && dist < 4 && e.cd2 > 1.5 && Math.random() < dt * 6) {
             e.state = 'dodge'; e.t = 0.22; e.dx = -nx * 0.6 - nz * e.strafe; e.dz = -nz * 0.6 + nx * e.strafe
-            addMist(e.x, 1, e.z, 2, 1, 1, 0.4)
+            addMist(e.x, 1, e.z, 2, 1, 1, 0.4, true)
           } else if (e.cd2 <= 0 && dist < 20) {
             // 榴弹
             e.cd2 = rand(4, 5.5)
@@ -1325,7 +1326,7 @@ function updateEnemies(dt: number) {
         if (e.t <= 0) {
           addWave(e.x, e.z, 4.2, 0.35, 3, 1.4, 0.2, 1.2)
           addGlow(e.x, 0.6, e.z, 40, 11, 3, 1.5, 0.3, 0.35, 0.6, 10)
-          addMist(e.x, 1, e.z, 6, 3, 1.6)
+          addMist(e.x, 1, e.z, 6, 3, 1.6, 1.1, true)
           audio.explosion(false); shake(0.4)
           if (dist < 3.6 + pr * 0.4) hurtPlayer(def.dmg, e.x, e.z, 16)
           for (const o of enemies) {
@@ -1430,8 +1431,8 @@ function updateBoss(dt: number) {
       b.y = Math.max(0, 40 - b.t * 40)
       if (b.y <= 0 && b.t < 1.2) {
         b.t = 1.2
-        addWave(b.x, b.z, 16, 0.7, 3, 2, 3, 2)
-        addGlow(b.x, 0.5, b.z, 80, 16, 2, 2.5, 3, 0.35, 1, 10)
+        addWave(b.x, b.z, 16, 0.7, ...FX.bossLandWave, 2)
+        addGlow(b.x, 0.5, b.z, 80, 16, ...FX.bossLandSpark, 0.35, 1, 10)
         for (let i = 0; i < 12; i++) addDecal(b.x + rand(-5, 5), b.z + rand(-5, 5), 0.01)
         shake(1.2); audio.explosion(true); audio.roar(0.7)
         if (dist < 6) hurtPlayer(20, b.x, b.z, 20)
@@ -1490,8 +1491,8 @@ function updateBoss(dt: number) {
       b.attackAnim = Math.min(1, b.t / (1.0 / rage))
       if (b.t >= 1.0 / rage) {
         b.state = 'recover'; b.t = 0; b.cd = 1.5
-        addWave(b.dx, b.dz, 6, 0.3, 3, 2.2, 3, 1.5)
-        addGlow(b.dx, 0.3, b.dz, 50, 14, 2.5, 2.2, 3, 0.3, 0.7, 12)
+        addWave(b.dx, b.dz, 6, 0.3, ...FX.bossSlamWave, 1.5)
+        addGlow(b.dx, 0.3, b.dz, 50, 14, ...FX.bossSlamSpark, 0.3, 0.7, 12)
         shake(0.9); audio.explosion(true)
         if (Math.hypot(p.x - b.dx, p.z - b.dz) < 5.2 + pRadius() * 0.5) hurtPlayer(30, b.dx, b.dz, 18)
         // 扩散冲击环
@@ -1506,7 +1507,7 @@ function updateBoss(dt: number) {
       break
     case 'beamWind':
       b.yaw = dampAngle(b.yaw, b.beamFrom, 8, dt)
-      if (Math.random() < 0.5) addGlow(b.x + Math.sin(b.yaw) * 2, 3.5, b.z + Math.cos(b.yaw) * 2, 1, 3, 2, 2.5, 3.5, 0.3, 0.3)
+      if (Math.random() < 0.5) addGlow(b.x + Math.sin(b.yaw) * 2, 3.5, b.z + Math.cos(b.yaw) * 2, 1, 3, ...FX.bossBeamCharge, 0.3, 0.3)
       if (b.t >= 0.85 / rage) { b.state = 'beam'; b.t = 0; audio.roar(1.6) }
       break
     case 'beam': {
@@ -1521,7 +1522,7 @@ function updateBoss(dt: number) {
       }
       // 光束沿途火花与焦痕
       const r = rand(3, 30)
-      addGlow(b.x + Math.sin(b.beamYaw) * r, 0.3, b.z + Math.cos(b.beamYaw) * r, 2, 5, 2, 2.6, 3.5, 0.25, 0.4, 8)
+      addGlow(b.x + Math.sin(b.beamYaw) * r, 0.3, b.z + Math.cos(b.beamYaw) * r, 2, 5, ...FX.bossBeamSpark, 0.25, 0.4, 8)
       // 光束也会烧伤小怪
       for (const e of world.enemies) {
         if (e.active && distToSegment(e.x, e.z, b.x, b.z, ex, ez) < 1.2 && Math.random() < dt * 4) damageEnemy(e, 15, { knock: 4, kx: Math.cos(b.beamYaw), kz: -Math.sin(b.beamYaw), noNum: true })
@@ -1551,7 +1552,7 @@ function updateBoss(dt: number) {
     case 'charge': {
       b.x += b.dx * 26 * dt; b.z += b.dz * 26 * dt
       b.moveSpd = 26
-      if (Math.random() < 0.8) addMist(b.x, 0.5, b.z, 1, 1, 2, 0.5)
+      if (Math.random() < 0.8) addMist(b.x, 0.5, b.z, 1, 1, 2, 0.5, true)
       if (dist < b.radius + pRadius()) hurtPlayer(30, b.x - b.dx, b.z - b.dz, 24)
       for (const e of world.enemies) {
         if (e.active && Math.hypot(e.x - b.x, e.z - b.z) < b.radius + e.def.radius) damageEnemy(e, 60, { knock: 18, kx: b.dz, kz: -b.dx, noNum: true })
@@ -1575,7 +1576,7 @@ function updateBoss(dt: number) {
       b.attackAnim = 1
       if (b.t > 0.2 && b.t - dt <= 0.2) {
         audio.roar(0.8); shake(0.5)
-        addWave(b.x, b.z, 12, 0.6, 2, 2, 3, 1)
+        addWave(b.x, b.z, 12, 0.6, ...FX.bossSummon, 1)
         const list: EnemyType[] = b.summon40 ? ['thug', 'thug', 'bomber', 'bomber', 'gunner', 'gunner', 'hunter'] : ['thug', 'thug', 'thug', 'bomber', 'gunner', 'gunner']
         for (const t of list) {
           const e = spawnEnemy(t, false)
@@ -1587,7 +1588,7 @@ function updateBoss(dt: number) {
       break
     case 'rage':
       b.attackAnim = 1
-      if (Math.random() < 0.5) addGlow(b.x, 3, b.z, 2, 8, 3, 0.4, 0.2, 0.3, 0.5)
+      if (Math.random() < 0.5) addGlow(b.x, 3, b.z, 2, 8, ...FX.bossRage, 0.3, 0.5)
       if (b.t > 1.6) { b.state = 'chase'; b.cd = 0.4 }
       break
     case 'recover':
@@ -1645,9 +1646,9 @@ function updateProjectiles(dt: number) {
     s.x += s.dx * step; s.z += s.dz * step
     if (s.kind === 0) {
       if (Math.random() < 0.7) spray(s.x, s.y, s.z, -s.dx, 0, -s.dz, 1, 2, 0.3, 0.03, 0.06)
-      addGlow(s.x, s.y, s.z, 1, 0.5, 2.5, 0.05, 0.05, 0.35, 0.18)
+      addGlow(s.x, s.y, s.z, 1, 0.5, ...FX.spearTrail, 0.35, 0.18)
     } else if (s.kind === 1) {
-      if (Math.random() < 0.5) addGlow(s.x, s.y, s.z, 1, 0.3, 3, 0.15, 0.1, 0.22, 0.14)
+      if (Math.random() < 0.5) addGlow(s.x, s.y, s.z, 1, 0.3, ...FX.boltTrail, 0.22, 0.14)
     } else if (Math.random() < 0.5) spray(s.x, s.y, s.z, rand(-1, 1), 0, rand(-1, 1), 1, 3, 0.4, 0.03, 0.07)
     const hitR = s.kind === 2 ? 1.5 : s.kind === 1 ? 0.45 : 0.7
     for (const e of world.enemies) {
@@ -1692,8 +1693,10 @@ function updateProjectiles(dt: number) {
     if (bm.delay > 0) continue
     bm.active = false
     burst(bm.x, 0.8, bm.z, 30, 9)
-    addMist(bm.x, 0.8, bm.z, 5, 3, 1.4)
-    addWave(bm.x, bm.z, bm.r * 1.2, 0.3, 3, 0.1, 0.1, 0.8)
+    addMist(bm.x, 0.8, bm.z, 5, 3, 1.4, 1.1, bm.fire)
+    // fire = 敌人自爆，属于危险色，不随主题变
+    if (bm.fire) addWave(bm.x, bm.z, bm.r * 1.2, 0.3, 3, 0.1, 0.1, 0.8)
+    else addWave(bm.x, bm.z, bm.r * 1.2, 0.3, ...FX.burst, 0.8)
     audio.squelch(true)
     shake(0.15)
     if (bm.fire) {
@@ -1718,7 +1721,7 @@ function updateProjectiles(dt: number) {
       if (h.dmg <= 0) continue // 纯提示
       addWave(h.x, h.z, h.r * 1.15, 0.3, 3, 1.3, 0.3, 1)
       addGlow(h.x, 0.4, h.z, 26, 9, 3, 1.4, 0.3, 0.3, 0.6, 9)
-      addMist(h.x, 0.5, h.z, 2, 1.5, 1.6, 0.8)
+      addMist(h.x, 0.5, h.z, 2, 1.5, 1.6, 0.8, true)
       audio.explosion(false); shake(0.25)
       if (Math.hypot(p.x - h.x, p.z - h.z) < h.r + pRadius() * 0.4) hurtPlayer(h.dmg, h.x, h.z, 12)
       for (const e of world.enemies) {

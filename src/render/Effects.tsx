@@ -4,7 +4,8 @@ import * as THREE from 'three'
 import { slashes, spikes, waves } from '../game/fx'
 import { world } from '../game/world'
 import { TAU } from '../game/math'
-import { makeBlobMaterial, makeBloodLiquid, makeLineMaterial, makeRingMaterial, makeSlashMaterial, makeTelegraphMaterial } from './materials'
+import { THEME } from '../theme'
+import { DANGER_ORDER, makeBlobMaterial, makeBloodLiquid, makeLineMaterial, makeRingMaterial, makeSlashMaterial, makeTelegraphMaterial } from './materials'
 
 const _m = new THREE.Matrix4()
 const _q = new THREE.Quaternion()
@@ -12,6 +13,7 @@ const _e = new THREE.Euler()
 const _p = new THREE.Vector3()
 const _s = new THREE.Vector3()
 const UP = new THREE.Vector3(0, 1, 0)
+const FX = THEME.colors.fx, PICKUP = THEME.colors.pickup
 
 const flatDisc = () => new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2)
 
@@ -76,7 +78,7 @@ function Rings() {
       const k = w.t / w.dur
       put(w.x, w.z, w.r, 0.5 * w.thick + w.r * 0.08, (1 - k) * (1 - k), 1, w.r0, w.g0, w.b0)
     }
-    for (const w of world.dwaves) if (w.active) put(w.x, w.z, w.r, 0.9, 1, 0, 2.5, 2.2, 3.2, 0.12)
+    for (const w of world.dwaves) if (w.active) put(w.x, w.z, w.r, 0.9, 1, 0, ...FX.shockRing, 0.12)
     for (const e of world.enemies) {
       if (!e.active || !e.def.elite) continue
       const a = e.def.accent
@@ -88,15 +90,15 @@ function Rings() {
       const pulse = 0.75 + 0.25 * Math.sin(world.time * 14)
       if (world.devourHint === -2) {
         const b = world.boss
-        put(b.x, b.z, b.radius + 1.2, 0.5, pulse, 1, 3, 1.4, 0.2, 0.1)
+        put(b.x, b.z, b.radius + 1.2, 0.5, pulse, 1, ...FX.devourHint, 0.1)
       } else {
         const e = world.enemies[world.devourHint]
-        if (e.active) put(e.x, e.z, e.def.radius * e.def.scale + 0.55, 0.3, pulse, 1, 3, 1.4, 0.2, 0.1)
+        if (e.active) put(e.x, e.z, e.def.radius * e.def.scale + 0.55, 0.3, pulse, 1, ...FX.devourHint, 0.1)
       }
     }
     if (p.absorbing > 0) {
       const R = (2.8 + 1.3 * p.size) * (1 + (p.absorbMul - 1) * 0.6)
-      put(p.x, p.z, R, 0.12, 0.16 + 0.06 * Math.sin(world.time * 12), 0, 2.2, 0.05, 0.08, 0.05)
+      put(p.x, p.z, R, 0.12, 0.16 + 0.06 * Math.sin(world.time * 12), 0, ...FX.absorb, 0.05)
     }
     flush(ref.current, n, [aRing, aColor])
   }, -1)
@@ -122,7 +124,7 @@ function Telegraphs() {
     }
     flush(ref.current, n, [aTel])
   }, -1)
-  return <instancedMesh ref={ref} args={[geo, mat, N]} frustumCulled={false} renderOrder={3} />
+  return <instancedMesh ref={ref} args={[geo, mat, N]} frustumCulled={false} renderOrder={DANGER_ORDER} />
 }
 
 function Lines() {
@@ -145,7 +147,7 @@ function Lines() {
     }
     flush(ref.current, n, [aProg])
   }, -1)
-  return <instancedMesh ref={ref} args={[geo, mat, N]} frustumCulled={false} renderOrder={3} />
+  return <instancedMesh ref={ref} args={[geo, mat, N]} frustumCulled={false} renderOrder={DANGER_ORDER} />
 }
 
 function Spikes() {
@@ -250,12 +252,14 @@ function Bolts() {
   )
 }
 
-/** 掉落的金币：旋转的金色圆片 */
+/** 掉落的货币：旋转的圆片或晶石，由主题决定 */
 function Coins() {
   const ref = useRef<THREE.InstancedMesh>(null!)
   const N = world.coins.length
-  const geo = useMemo(() => new THREE.CylinderGeometry(0.26, 0.26, 0.06, 14).rotateX(Math.PI / 2), [])
-  const mat = useMemo(() => new THREE.MeshStandardMaterial({ color: '#ffc040', metalness: 1, roughness: 0.25, emissive: new THREE.Color(1.6, 0.9, 0.15), emissiveIntensity: 1 }), [])
+  const geo = useMemo(() => PICKUP.shape === 'gem'
+    ? new THREE.OctahedronGeometry(0.27).scale(0.72, 1.15, 0.72)
+    : new THREE.CylinderGeometry(0.26, 0.26, 0.06, 14).rotateX(Math.PI / 2), [])
+  const mat = useMemo(() => new THREE.MeshStandardMaterial({ color: PICKUP.color, metalness: 1, roughness: 0.25, emissive: new THREE.Color(...PICKUP.emissive), emissiveIntensity: 1 }), [])
   useFrame(() => {
     let n = 0
     for (const c of world.coins) {

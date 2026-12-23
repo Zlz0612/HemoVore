@@ -27,8 +27,52 @@ export interface LevelText<Waves extends readonly TitleSub[]> {
 type W4 = readonly [TitleSub, TitleSub, TitleSub, TitleSub]
 type W5 = readonly [TitleSub, TitleSub, TitleSub, TitleSub, TitleSub]
 
+/** 局内特效的命名颜色。敌人爆炸、地面红圈、冲锋线不在这里：危险预警色所有主题统一，写死在代码里 */
+export interface FxColors {
+  /** 瞬身穿刺的刀光 */
+  blink: RGB
+  /** 远程武器的出手闪光 */
+  muzzle: RGB
+  /** 落地重击：冲击波 / 重锤火星 */
+  slamWave: RGB; slamSpark: RGB
+  novaOuter: RGB; novaInner: RGB
+  evolve: RGB
+  devour: RGB
+  devourBossOuter: RGB; devourBossInner: RGB
+  /** 右键飞矛和远程弹的拖尾 */
+  spearTrail: RGB; boltTrail: RGB
+  /** 玩家技能引发的爆裂 */
+  burst: RGB
+  /** 可吞噬目标脚下的提示圈 / 玩家吸取范围圈 */
+  devourHint: RGB; absorb: RGB
+  /** 首领：登场、砸地、光束、召唤、狂暴 */
+  bossLandWave: RGB; bossLandSpark: RGB
+  bossSlamWave: RGB; bossSlamSpark: RGB
+  bossBeamCharge: RGB; bossBeamSpark: RGB
+  bossSummon: RGB; bossRage: RGB
+  /** 会伤人的扩散冲击环 */
+  shockRing: RGB
+}
+
+/** 地面残留（血迹 / 灵力残痕） */
+export interface DecalColors {
+  edge: RGB; core: RGB; dry: RGB
+  /** 斜看时的反光 */
+  sheen: RGB
+  /** 自发光，[0,0,0] = 不发光 */
+  glow: RGB
+}
+
 /** 颜色。三元组是线性 HDR 值，大于 1 会触发辉光 */
 export interface ThemeColors {
+  fx: FxColors
+  /** 液态材质：武器、地刺、飞矛、环绕物共用 */
+  liquid: { base: string; emissive: string }
+  decal: DecalColors
+  /** 掉落的货币。gem = 菱形晶石，coin = 圆片 */
+  pickup: { shape: 'coin' | 'gem'; color: string; emissive: RGB; line: string }
+  /** 地面预警底下压暗多少（0~1）。预警色不变，只是让它不被别的特效冲淡；0 = 不处理 */
+  dangerShade: number
   enemyBody: Record<EnemyType, RGB>
   enemyAccent: Record<EnemyType, RGB>
   /** 刀光 */
@@ -186,4 +230,6 @@ export interface Theme {
   colors: ThemeColors
   atmos: [Atmos, Atmos, Atmos]
   render: ThemeRender
+  /** 首次渲染前要等的东西（样式表、字体），用动态导入，别的主题不会下载 */
+  load?: () => Promise<unknown>
 }

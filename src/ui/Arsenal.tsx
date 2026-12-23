@@ -10,7 +10,7 @@ import { MAX_REFINE, RARITY_NAME, WEAPONS, WEAPON_LIST, W_RARITY_COLOR, refineMu
 import { THEME } from '../theme'
 import { rich } from './rich'
 
-const A = THEME.ui.arsenal, G = THEME.ui.gacha
+const A = THEME.ui.arsenal, G = THEME.ui.gacha, PICKUP = THEME.colors.pickup
 
 function commit(fn: (m: Meta) => boolean | void) {
   const m = cloneMeta(store.get().meta)
@@ -37,7 +37,11 @@ function goBack() {
 }
 
 export const IconCoin = () => (
-  <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="#ffc040" stroke="#7a4a00" strokeWidth="1.5" /><circle cx="12" cy="12" r="5.5" fill="none" stroke="#b87800" strokeWidth="1.2" /></svg>
+  <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+    {PICKUP.shape === 'gem'
+      ? <><path d="M12 2 19 9.5 12 22 5 9.5z" fill={PICKUP.color} stroke={PICKUP.line} strokeWidth="1.5" strokeLinejoin="round" /><path d="M5 9.5h14M12 2v20" fill="none" stroke={PICKUP.line} strokeWidth="1" /></>
+      : <><circle cx="12" cy="12" r="9" fill={PICKUP.color} stroke={PICKUP.line} strokeWidth="1.5" /><circle cx="12" cy="12" r="5.5" fill="none" stroke="#b87800" strokeWidth="1.2" /></>}
+  </svg>
 )
 export const IconTicket = () => (
   <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M3 7h18v3a2 2 0 0 0 0 4v3H3v-3a2 2 0 0 0 0-4z" /><path d="M14 7v10" strokeDasharray="2 2" /></svg>
