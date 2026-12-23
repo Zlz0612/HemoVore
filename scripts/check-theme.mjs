@@ -16,10 +16,11 @@ const fail = (kind, msg) => errors.push(`[${kind}] ${msg}`)
 
 // ───────── 加载 ─────────
 async function load(theme) {
-  const saved = {}
+  const saved = {}, read = new Set()
   globalThis.__HEMO_THEME__ = theme
-  globalThis.localStorage = { getItem: (k) => saved[k] ?? null, setItem: (k, v) => { saved[k] = v } }
-  const server = await createServer({ root, server: { middlewareMode: true, hmr: false, ws: false, watch: null }, appType: 'custom', logLevel: 'error', optimizeDeps: { noDiscovery: true } })
+  globalThis.localStorage = { getItem: (k) => { read.add(k); return saved[k] ?? null }, setItem: (k, v) => { saved[k] = v } }
+  // 用单独的缓存目录，否则会冲掉 npm run dev 的依赖缓存
+  const server = await createServer({ root, cacheDir: path.join(root, 'node_modules/.vite-check'), server: { middlewareMode: true, hmr: false, ws: false, watch: null }, appType: 'custom', logLevel: 'error', optimizeDeps: { noDiscovery: true } })
   try {
     const mods = {}
     for (const f of ['config', 'weapons', 'arena', 'meta']) mods[f] = { ...(await server.ssrLoadModule(`/src/game/${f}.ts`)) }
@@ -29,7 +30,7 @@ async function load(theme) {
     mods.config.saveUnlocked(1)
     mods.meta.saveMeta(mods.meta.loadMeta())
     saveDiff('hard')
-    return { mods, theme: THEME, keys: Object.keys(saved).sort() }
+    return { mods, theme: THEME, keys: Object.keys(saved).sort(), read: [...read] }
   } finally { await server.close() }
 }
 const hemo = await load('hemo')
@@ -74,13 +75,20 @@ const opened = (t) => t.mods.config.LEVELS.map((l) => !l.closed).join() + '/' + 
 if (opened(hemo) !== 'true,true,true/2') fail('关卡', `原版应开放全部三关，实际 ${opened(hemo)}`)
 if (opened(xian) !== 'true,false,false/0') fail('关卡', `修仙版应只开放第一关，实际 ${opened(xian)}`)
 
-// 玩法代码在 world.ts 里，上面的逐项比较覆盖不到，所以限制它能从主题里取什么
-const TAKES = { 'world.ts': 'world', 'store.ts': 'storage', 'meta.ts': 'storage', 'arena.ts': 'levels', 'weapons.ts': 'weapons|colors|weaponRarity', 'config.ts': 'colors|enemies|levels|atmos|storage|diffs|stages|upgrades' }
+// 玩法代码在 world.ts 里，函数内部的写法逐项比较也看不出来，所以限制 src/game 只能用这几种固定写法取主题
+const KEY_USE = String.raw`storage \+ '(?:diff|meta|unlocked)'`
+const TAKES = { 'world.ts': 'world', 'store.ts': KEY_USE, 'meta.ts': KEY_USE, 'arena.ts': String.raw`levels\[\d\]\.place`, 'weapons.ts': '(?:weapons|colors|weaponRarity)', 'config.ts': `(?:colors|enemies|levels|atmos|diffs|stages|upgrades|${KEY_USE})` }
 for (const f of fs.readdirSync(path.join(root, 'src/game'))) {
-  const s = fs.readFileSync(path.join(root, 'src/game', f), 'utf8')
-  const rest = s.replace(/^import .*$/gm, '').replace(new RegExp(`\\bTHEME\\.(${TAKES[f] ?? 'x^'})\\b`, 'g'), '')
-  const bad = rest.match(/.*(\bTHEME\b|__HEMO_THEME__|dataset\.theme|xianxia).*/)
-  if (bad) fail('玩法', `src/game/${f} 不能这样使用主题：${bad[0].trim().slice(0, 100)}`)
+  const s = stripComments(fs.readFileSync(path.join(root, 'src/game', f), 'utf8'))
+  for (const [all, names, from] of s.matchAll(/import\s+([^'"]*?)\s+from\s+['"]([^'"]*theme[^'"]*)['"]/g)) {
+    const got = names.replace(/[{}\s]/g, '').split(',').filter(Boolean).join()
+    if (from !== '../theme' || !(got === 'THEME' || (f === 'store.ts' && got === 'THEME,TITLE_STYLE'))) fail('玩法', `src/game/${f} 只能从 ../theme 引入 THEME：${all.replace(/\s+/g, ' ')}`)
+  }
+  const rest = s.replace(/import\s+[^'"]*?\s+from\s+['"][^'"]*['"]/g, (m) => m.replace(/[^\n]/g, ' ')).replace(new RegExp(`\\bTHEME\\.${TAKES[f] ?? 'x^'}(?!\\w)`, 'g'), (m) => ' '.repeat(m.length))
+  const lines = s.split('\n')
+  rest.split('\n').forEach((l, i) => {
+    if (/\bTHEME\b|__HEMO_THEME__|\bdataset\b|\blocation\b|\bstyle\s*[!=]==?|xianxia/.test(l)) fail('玩法', `src/game/${f}:${i + 1} 不能按主题改玩法：${lines[i].trim().slice(0, 100)}`)
+  })
 }
 
 // ───────── 2. 描述里的数字 ─────────
@@ -92,20 +100,26 @@ for (const group of ['upgrades', 'weapons']) {
   }
 }
 
-// 提示语里的数字；模板函数用相同参数调用后再比
+// 提示语里的数字
 const said = (t) => Object.fromEntries(collect({ world: t.world, help: t.ui.help.rows, dup: t.ui.gacha.dup, pity: t.ui.gacha.pity, discount: t.ui.gacha.discount, waves: t.levels[0].waves }, 'text', []))
 const hs = said(hemo.theme), xs = said(xian.theme)
 for (const at of new Set([...Object.keys(hs), ...Object.keys(xs)])) {
   if (digits(hs[at] ?? '') !== digits(xs[at] ?? '')) fail('数字', `${at}：原版「${hs[at]}」，修仙版「${xs[at]}」`)
 }
 
+// 模板函数用互不相同的参数调用，数字的先后也要一致（防止「第 4 / 2 劫」这种参数写反）
+const inOrder = (s) => (s.match(/\d+(\.\d+)?/g) ?? []).join(' ')
+const fns = (v, at, out) => { if (typeof v === 'function') out[at] = String(v(2, 3, 4)); else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) fns(x, `${at}.${k}`, out); return out }
+const hf = fns({ world: hemo.theme.world, ui: hemo.theme.ui }, 'text', {}), xf = fns({ world: xian.theme.world, ui: xian.theme.ui }, 'text', {})
+for (const at of Object.keys(hf)) if (inOrder(hf[at]) !== inOrder(xf[at] ?? '')) fail('数字', `${at}：原版「${hf[at]}」，修仙版「${xf[at]}」`)
+
 // ───────── 3. 残留词 ─────────
 const BANNED = ['血噬', '血矛', '血爆', '血爪', '净化', '城市', '枪手', '自爆', '猎杀', '处刑', '治安', '封锁', '街', '广场', '子弹', '榴弹', '炮击', '血肉', '獠牙', '流血', '吸血', '回血',
   '吞噬', '屠戮', '血宴', '狂噬', '体型', '生命', '金币', '武器', '抽卡', '血契', '馈赠', '精炼', '处决', '冲刺', '进化', '夜', 'HEMOVORE', 'PURIFIER', 'Mixamo', 'Poly Haven', 'Demo 模式']
 function collect(v, at, out) {
   if (typeof v === 'string') out.push([at, v])
-  // 模板函数：用占位参数调用，检查固定文字部分
-  else if (typeof v === 'function') out.push([at, String(v(1, 1, 1))])
+  // 模板函数：用几组参数调用，按数量分支的文字也能查到
+  else if (typeof v === 'function') for (const n of [0, 1, 2, 10, 99]) out.push([at, String(v(n, n, n))])
   else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) collect(x, `${at}.${k}`, out)
   return out
 }
@@ -117,15 +131,21 @@ for (const [at, s] of strings) {
   if (/(?<!气)血/.test(t)) fail('残留词', `${at} 含「血」（只允许「气血」）：${s}`)
   if (/undefined|null|\[object/.test(s)) fail('残留词', `${at} 有缺失的值：${s}`)
 }
+// 原版有字、修仙版却留空或写了占位词，就是漏写（未开放的关卡除外）
+const { render: _h, ...hemoTexts } = hemo.theme
+const had = new Map(collect(hemoTexts, 'theme', []))
+for (const [at, s] of strings) {
+  const lv = at.match(/^theme\.levels\.(\d)/)
+  if (lv && xian.theme.levels[lv[1]].closed) continue
+  if (/TODO|FIXME|待定/i.test(s) || (!s.trim() && had.get(at)?.trim())) fail('漏写', `${at}：原版「${had.get(at)}」，修仙版「${s}」`)
+}
 xian.theme.levels.forEach((l, i) => {
   if (l.boss.name.split(' · ').length !== 2) fail('格式', `levels.${i}.boss.name 必须是「A · B」：${l.boss.name}`)
 })
 
 // ───────── 4. 写死的中文 ─────────
-const SKIP = {
-  'src/render/groundTex.ts': '路面字，只有写实版使用',
-  'src/render/Scene.tsx': '控制台警告，玩家看不见',
-}
+const SKIP = { 'src/render/groundTex.ts': '路面字，只有写实版使用' }
+const LATIN = BANNED.filter((w) => /^[\x20-\x7e]+$/.test(w))
 function stripComments(s) {
   let o = '', q = null
   for (let i = 0; i < s.length;) {
@@ -142,16 +162,19 @@ const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((f) => (f
 let scanned = 0
 for (const file of walk(path.join(root, 'src'))) {
   const rel = path.relative(root, file).replaceAll('\\', '/')
-  if (!/\.(tsx?|css)$/.test(rel) || rel.startsWith('src/theme/') || SKIP[rel]) continue
+  if (!/\.([jt]sx?|css)$/.test(rel) || /^src\/theme\/(?!index)/.test(rel) || SKIP[rel]) continue
   scanned++
   stripComments(fs.readFileSync(file, 'utf8')).split(/\r?\n/).forEach((l, i) => {
     // 着色器写在模板字符串里，里面的 // 注释再去一次
-    if (/[\u4e00-\u9fff]/.test(l.replace(/(^|[^:])\/\/.*$/, '$1'))) fail('写死文案', `${rel}:${i + 1} ${l.trim().slice(0, 100)}`)
+    if (/console\.(warn|error|log)\(/.test(l)) return // 控制台，玩家看不见
+    if (!rel.startsWith('src/theme/') && /from\s+['"].*theme\/(hemo|xianxia)['"]/.test(l)) fail('写死文案', `${rel}:${i + 1} 不能直接引用某个主题文件`)
+    if (/['"`](hemo|xian)-/.test(l)) fail('存档', `${rel}:${i + 1} 存档键要用 THEME.storage 拼：${l.trim().slice(0, 100)}`)
+    if (/[\u4e00-\u9fff]/.test(l.replace(/(^|[^:])\/\/.*$/, '$1')) || LATIN.some((w) => l.includes(w))) fail('写死文案', `${rel}:${i + 1} ${l.trim().slice(0, 100)}`)
   })
 }
 
 // ───────── 5. 存档键与 index.html ─────────
-const expectKeys = (t, p) => { const want = ['diff', 'meta', 'unlocked'].map((k) => p + k).join(); if (t.keys.join() !== want) fail('存档', `${t.theme.id} 的键是 ${t.keys.join()}，应为 ${want}`) }
+const expectKeys = (t, p) => { const wrong = t.read.filter((k) => !k.startsWith(p)); if (wrong.length) fail('存档', `${t.theme.id} 读了别的主题的键：${wrong.join()}`); const want = ['diff', 'meta', 'unlocked'].map((k) => p + k).join(); if (t.keys.join() !== want) fail('存档', `${t.theme.id} 的键是 ${t.keys.join()}，应为 ${want}`) }
 expectKeys(hemo, 'hemo-')
 expectKeys(xian, 'xian-')
 const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8')
@@ -167,5 +190,5 @@ if (errors.length) {
   console.error(`\n没通过：${errors.length} 处问题`)
   process.exit(1)
 }
-console.log(`通过：比较 ${compared} 项，${themed} 项文字或颜色不同，其余完全一致；检查修仙文案 ${strings.length} 条，扫描源码 ${scanned} 个文件`)
+console.log(`通过：比较 ${compared} 项，${themed} 项文字或颜色不同，其余完全一致；检查修仙文案 ${new Set(strings.map(([at]) => at)).size} 条，扫描源码 ${scanned} 个文件`)
 process.exit(0)

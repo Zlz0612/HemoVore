@@ -89,8 +89,8 @@ export const xianxia: Theme = {
   world: {
     poiseBreak: { title: '金身破防！', sub: '法相失衡——全力出手' },
     enrage: { title: (boss) => `${boss} · 狂暴`, sub: '法相震怒，金光化赤' },
-    execute: { title: '夺元', sub: '靠近并按 F 吞下护宗金身' },
-    executePrompt: '按 F 吞下护宗金身',
+    execute: { title: '夺元', sub: '靠近并按 F 吞下镇魔金身' },
+    executePrompt: '按 F 吞下镇魔金身',
     weaponSwitch: (name, style) => `${name} · ${style}`,
     spearNoBlood: '灵力不足——击杀敌人汲取灵气',
     evolve: (stage) => `突破 · ${stage}`,
