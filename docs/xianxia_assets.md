@@ -1,0 +1,28 @@
+# 修仙主题 · 素材来源
+
+目前没有引入任何外部素材。
+
+| 素材 | 位置 | 来源 | 许可 |
+|---|---|---|---|
+| 场景道具模型 | `public/models/xianxia/*.glb` | 本项目自制，由 `scripts/blender/` 里的脚本在 Blender 5.3.1 中生成，没有用到下载的模型、贴图或字体 | 随本项目 |
+
+## 重新生成模型
+
+```
+blender --background --factory-startup --python scripts/blender/xian_props.py
+blender --background --factory-startup --python scripts/blender/xian_arch.py
+```
+
+脚本末尾加 `-- <目录> [模型名…]` 可以同时输出预览图，或只生成指定的模型。尺寸或面数不合要求时脚本会报错退出。
+
+每个模型最多三个网格，按材质名区分：`body` 是实体，`glow` 是发光件，`face` 是留给 Canvas 写字的面。颜色都在顶点色里，没有贴图。
+
+## 接入时注意（P4）
+
+![模型总览](xianxia_models.webp)
+
+- 模型还没有接进游戏。`hall_roof`、`hall_column`、`hall_wall` 的底面归一化为 1×1（开间为 1×0.12）、高 1，要按每栋殿宇的尺寸缩放。上图里它们的比例因此显得矮胖。
+- 不要用 GLB 自带的材质：`glow` 的自发光是纯白的，要换成读顶点色的材质。殿宇的材质还要套 `applyCutaway`。
+- `hall_roof` 檐下的平底只铺到占地的 ±0.415，墙要在这个范围以内，否则檐角下会透光。
+- `banner` 的旗杆在 x = -0.64。旗面是背靠背的两层，摆动时要用同一套位移，否则会互相穿插；顶端约 0.2 米被金边盖住，写字要避开。
+- `gate` 的 |x| < 8.5、高 5.8 米以下没有任何几何体，不会挡住出怪路线。脚本里有断言检查。
