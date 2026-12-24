@@ -249,5 +249,6 @@ export const hemo: Theme = {
     { bg: '#04060a', fog: '#121a22', fogD: 0.0105, sky: '#7aa8c0', ground: '#2a2420', key: '#b8e0ff', rim: '#ffb040', light: LIGHT },
     { bg: '#0b0305', fog: '#2a0c10', fogD: 0.0085, sky: '#c08a90', ground: '#401418', key: '#ffd0c0', rim: '#ff3040', light: LIGHT },
   ],
+  menuCam: { r: 46, y: 26, look: 2 },
   render: {},
 }

@@ -6,7 +6,8 @@
 |---|---|---|---|
 | 场景道具模型 | `public/models/xianxia/*.glb` | 本项目自制，由 `scripts/blender/` 里的脚本在 Blender 5.3.1 中生成，没有用到下载的模型、贴图或字体 | 随本项目 |
 | 玩家、敌人、首领、武器和飞行物模型 | `src/render/xianxia/` | 本项目自制，几何体、纹样和着色器都由代码生成，没有用到下载的模型或贴图 | 随本项目 |
-| 马善政毛笔楷书（Ma Shan Zheng） | npm 依赖 `@fontsource/ma-shan-zheng` 5.3.2，只由 `src/theme/xianxia.load.ts` 加载，用于标题、关卡名和横幅 | https://fontsource.org/fonts/ma-shan-zheng | OFL-1.1，Copyright 2018 The MaShanZheng Project Authors |
+| 山门场景：青石板、镇魔阵图、旌旗和匾额的字、远山、月亮、薄雾、落叶 | `src/render/xianxia/` 的 `City.tsx`、`Ground.tsx`、`Backdrop.tsx`、`halls.ts` | 本项目自制，由 Canvas 和着色器生成；阵图图案为自行设计 | 随本项目 |
+| 马善政毛笔楷书（Ma Shan Zheng） | npm 依赖 `@fontsource/ma-shan-zheng` 5.3.2，只由 `src/theme/xianxia.load.ts` 加载，用于标题、关卡名、横幅，以及场景里的旌旗、匾额和阵图 | https://fontsource.org/fonts/ma-shan-zheng | OFL-1.1，Copyright 2018 The MaShanZheng Project Authors |
 | 界面回纹框 | `src/theme/xianxia.css` 里的内联 SVG | 本项目手写 | 随本项目 |
 
 ## 重新生成模型
@@ -20,12 +21,13 @@ blender --background --factory-startup --python scripts/blender/xian_arch.py
 
 每个模型最多三个网格，按材质名区分：`body` 是实体，`glow` 是发光件，`face` 是留给 Canvas 写字的面。颜色都在顶点色里，没有贴图。
 
-## 接入时注意（P4）
+## 模型的使用约定
 
 ![模型总览](xianxia_models.webp)
 
-- 模型还没有接进游戏。`hall_roof`、`hall_column`、`hall_wall` 的底面归一化为 1×1（开间为 1×0.12）、高 1，要按每栋殿宇的尺寸缩放。上图里它们的比例因此显得矮胖。
-- 不要用 GLB 自带的材质：`glow` 的自发光是纯白的，要换成读顶点色的材质。殿宇的材质还要套 `applyCutaway`。
+- P4 已接入，载入和材质在 `src/render/xianxia/sceneKit.tsx`。
+- `hall_roof`、`hall_column`、`hall_wall` 的底面归一化为 1×1（开间为 1×0.12）、高 1，要按每栋殿宇的尺寸缩放。上图里它们的比例因此显得矮胖。
+- 不用 GLB 自带的材质（`glow` 的自发光是纯白的），统一换成读顶点色的材质。高的东西都套了 `applyCutaway`，四种障碍物没有套。
 - `hall_roof` 檐下的平底只铺到占地的 ±0.415，墙要在这个范围以内，否则檐角下会透光。
 - `banner` 的旗杆在 x = -0.64。旗面是背靠背的两层，摆动时要用同一套位移，否则会互相穿插；顶端约 0.2 米被金边盖住，写字要避开。
 - `gate` 的 |x| < 8.5、高 5.8 米以下没有任何几何体，不会挡住出怪路线。脚本里有断言检查。

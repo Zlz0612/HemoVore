@@ -29,7 +29,7 @@ import { Blood as BloodV1 } from './v1/Blood'
 import { THEME } from '../theme'
 
 // 主题可以逐个替换风格化渲染层的部件，没写的沿用 v1
-const R = THEME.render
+const R = THEME.render, MENU = THEME.menuCam
 const CityS = R.City ? lazy(R.City) : CityV1
 const BloodS = R.Blood ? lazy(R.Blood) : BloodV1
 const EnemiesS = R.Enemies ? lazy(R.Enemies) : EnemiesV1
@@ -68,8 +68,8 @@ function GameLoop() {
     const c = cur.current
     if (inMenu()) {
       const a = world.realTime * 0.06
-      camTarget.set(Math.sin(a) * 46, 26, Math.cos(a) * 46)
-      look.set(0, 2, 0)
+      camTarget.set(Math.sin(a) * MENU.r, MENU.y, Math.cos(a) * MENU.r)
+      look.set(0, MENU.look, 0)
       camera.position.lerp(camTarget, c.init ? 1 - Math.exp(-2 * dt) : 1)
       c.look.lerp(look, 1 - Math.exp(-2 * dt))
       c.init = true

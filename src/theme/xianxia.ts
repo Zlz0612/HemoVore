@@ -239,7 +239,10 @@ export const xianxia: Theme = {
     { bg: '#22343a', fog: '#3d5258', fogD: 0.009, sky: '#b8d4d0', ground: '#1b2a30', key: '#ffe2b0', rim: '#7fd0c0', light: { sky: 6.2, key: 3.2, rim: 1.6, ambient: 0.9 } },
     hemo.atmos[1], hemo.atmos[2], // 未开放
   ],
+  // 放低机位，让殿宇、山门和远山入镜
+  menuCam: { r: 34, y: 8.5, look: 8.5 },
   render: {
+    City: () => import('../render/xianxia/City'),
     Blood: () => import('../render/xianxia/Blood'),
     Player: () => import('../render/xianxia/Player'),
     Boss: () => import('../render/xianxia/Boss'),

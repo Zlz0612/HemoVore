@@ -41,7 +41,7 @@
   --title-fill: linear-gradient(180deg, #fffaf0 0%, #d8efe4 45%, #58c9b2 100%);
   --title-dk: #06201e;
 
-  --veil-title: radial-gradient(ellipse at center, rgba(8, 16, 19, .34), rgba(8, 14, 17, .84) 78%);
+  --veil-title: radial-gradient(ellipse 34% 30% at 50% 56%, rgba(8, 16, 19, .74), rgba(8, 16, 19, .5) 55%, transparent), radial-gradient(ellipse at center, transparent 50%, rgba(8, 14, 17, .45));
   --veil-levels: radial-gradient(ellipse at center, rgba(8, 16, 19, .62), rgba(7, 12, 15, .93) 78%);
   --veil-modal: radial-gradient(ellipse at center, rgba(10, 24, 26, .72), rgba(7, 12, 15, .92));
   --veil-arsenal: radial-gradient(ellipse at center, rgba(12, 24, 27, .86), rgba(7, 12, 15, .97) 80%);

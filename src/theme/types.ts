@@ -231,6 +231,8 @@ export interface Theme {
   ui: UIText
   colors: ThemeColors
   atmos: [Atmos, Atmos, Atmos]
+  /** 标题页和选关页的环绕镜头：离场地中心的距离、机位高度、看向的高度 */
+  menuCam: { r: number; y: number; look: number }
   render: ThemeRender
   /** 首次渲染前要等的东西（样式表、字体），用动态导入，别的主题不会下载 */
   load?: () => Promise<unknown>
