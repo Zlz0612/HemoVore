@@ -5,6 +5,7 @@
 | 素材 | 位置 | 来源 | 许可 |
 |---|---|---|---|
 | 场景道具模型 | `public/models/xianxia/*.glb` | 本项目自制，由 `scripts/blender/` 里的脚本在 Blender 5.3.1 中生成，没有用到下载的模型、贴图或字体 | 随本项目 |
+| 玩家、敌人、首领、武器和飞行物模型 | `src/render/xianxia/` | 本项目自制，几何体、纹样和着色器都由代码生成，没有用到下载的模型或贴图 | 随本项目 |
 | 马善政毛笔楷书（Ma Shan Zheng） | npm 依赖 `@fontsource/ma-shan-zheng` 5.3.2，只由 `src/theme/xianxia.load.ts` 加载，用于标题、关卡名和横幅 | https://fontsource.org/fonts/ma-shan-zheng | OFL-1.1，Copyright 2018 The MaShanZheng Project Authors |
 | 界面回纹框 | `src/theme/xianxia.css` 里的内联 SVG | 本项目手写 | 随本项目 |
 

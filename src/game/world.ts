@@ -31,7 +31,9 @@ export interface Enemy {
 }
 export interface Corpse { active: boolean; type: EnemyType; x: number; y: number; z: number; vx: number; vy: number; vz: number; yaw: number; pitch: number; t: number; scale: number; landed: boolean }
 export interface Bullet { active: boolean; x: number; y: number; z: number; vx: number; vz: number; life: number; dmg: number; big: boolean }
-export interface Hazard { active: boolean; x: number; z: number; r: number; t: number; delay: number; dmg: number; color: 0 | 1 }
+export interface Hazard { active: boolean; x: number; z: number; r: number; t: number; delay: number; dmg: number; color: 0 | 1
+  /** 谁放的，只给渲染层画下落物用，不参与判定：0 其他 1 猎杀者的榴弹 2 首领的导弹 */
+  src: 0 | 1 | 2 }
 export interface TLine { active: boolean; x: number; z: number; yaw: number; len: number; width: number; t: number; dur: number }
 /** 玩家投射物：0 血矛 1 血弹（血噬炮） 2 回旋血镰 */
 export interface Spear { active: boolean; kind: 0 | 1 | 2; x: number; y: number; z: number; dx: number; dz: number; speed: number; life: number; dmg: number; hits: number[]; bossHit: boolean; pierce: number; back: boolean; t: number }
@@ -86,7 +88,7 @@ export const world = {
   enemies: Array.from({ length: MAX_ENEMIES }, (_, i) => mkEnemy(i)),
   corpses: Array.from({ length: MAX_CORPSES }, (): Corpse => ({ active: false, type: 'thug', x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, yaw: 0, pitch: 0, t: 0, scale: 1, landed: false })),
   bullets: Array.from({ length: 160 }, (): Bullet => ({ active: false, x: 0, y: 0, z: 0, vx: 0, vz: 0, life: 0, dmg: 0, big: false })),
-  hazards: Array.from({ length: 40 }, (): Hazard => ({ active: false, x: 0, z: 0, r: 1, t: 0, delay: 1, dmg: 0, color: 0 })),
+  hazards: Array.from({ length: 40 }, (): Hazard => ({ active: false, x: 0, z: 0, r: 1, t: 0, delay: 1, dmg: 0, color: 0, src: 0 })),
   lines: Array.from({ length: 16 }, (): TLine => ({ active: false, x: 0, z: 0, yaw: 0, len: 1, width: 1, t: 0, dur: 1 })),
   spears: Array.from({ length: 48 }, (): Spear => ({ active: false, kind: 0, x: 0, y: 0, z: 0, dx: 0, dz: 0, speed: 0, life: 0, dmg: 0, hits: [], bossHit: false, pierce: 99, back: false, t: 0 })),
   coins: Array.from({ length: 90 }, (): Coin => ({ active: false, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, t: 0, value: 1, spin: 0 })),
@@ -1128,10 +1130,10 @@ function fireBullet(x: number, z: number, tx: number, tz: number, speed: number,
   audio.gun(clamp(0.35 - dist * 0.008, 0.08, 0.35))
 }
 
-function addHazard(x: number, z: number, r: number, delay: number, dmg: number, color: 0 | 1 = 0) {
+function addHazard(x: number, z: number, r: number, delay: number, dmg: number, color: 0 | 1 = 0, src: Hazard['src'] = 0) {
   const h = world.hazards.find((q) => !q.active)
   if (!h) return
-  Object.assign(h, { active: true, x, z, r, t: 0, delay, dmg, color })
+  Object.assign(h, { active: true, x, z, r, t: 0, delay, dmg, color, src })
 }
 function addLine(x: number, z: number, yaw: number, len: number, width: number, dur: number) {
   const l = world.lines.find((q) => !q.active)
@@ -1298,7 +1300,7 @@ function updateEnemies(dt: number) {
           } else if (e.cd2 <= 0 && dist < 20) {
             // 榴弹
             e.cd2 = rand(4, 5.5)
-            addHazard(p.x + p.vx * 0.3, p.z + p.vz * 0.3, 3.2, 1.15, def.dmg * 2)
+            addHazard(p.x + p.vx * 0.3, p.z + p.vz * 0.3, 3.2, 1.15, def.dmg * 2, 0, 1)
             e.attackAnim = 1
           } else if (e.cd <= 0 && dist < 18 && e.los) {
             e.state = 'windup'; e.t = 0.35; addLine(e.x, e.z, toYaw, Math.min(dist, 18), 0.1, 0.35)
@@ -1539,7 +1541,7 @@ function updateBoss(dt: number) {
         const lead = b.missileLeft % 3 === 0
         const tx = lead ? p.x + p.vx * 0.5 : p.x + rand(-8, 8)
         const tz = lead ? p.z + p.vz * 0.5 : p.z + rand(-8, 8)
-        addHazard(tx, tz, 2.9, 1.15, 17)
+        addHazard(tx, tz, 2.9, 1.15, 17, 0, 2)
         addGlow(b.x, 5.5, b.z, 4, 6, 3, 1.5, 0.4, 0.3, 0.4)
         audio.gun(0.2)
       }

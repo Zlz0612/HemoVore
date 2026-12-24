@@ -226,8 +226,8 @@ export const xianxia: Theme = {
     pickup: { shape: 'gem', color: '#bfeee0', emissive: [0.35, 0.95, 0.75], line: '#1d5a4e' },
     dangerShade: 0.6,
     // 月白道袍配门派色
-    enemyBody: { thug: [0.34, 0.38, 0.42], gunner: [0.4, 0.34, 0.19], brute: [0.17, 0.18, 0.19], hunter: [0.15, 0.18, 0.3], bomber: [0.55, 0.36, 0.1] },
-    enemyAccent: { thug: [2.2, 1.9, 1.4], gunner: [3, 2.2, 0.3], brute: [3.2, 0.9, 0.1], hunter: [3, 0.35, 0.7], bomber: [4, 1.4, 0.1] },
+    enemyBody: { thug: [0.19, 0.225, 0.27], gunner: [0.24, 0.19, 0.105], brute: [0.07, 0.076, 0.08], hunter: [0.022, 0.032, 0.085], bomber: [0.12, 0.058, 0.02] },
+    enemyAccent: { thug: [2.2, 1.5, 0.8], gunner: [3, 1.9, 0.3], brute: [3.2, 0.9, 0.1], hunter: [2.6, 0.3, 2.0], bomber: [4, 1.4, 0.1] },
     weapon: {
       claw: [0.2, 2.9, 2.1], blade: [1.9, 2.4, 3], whip: [1.1, 0.4, 3], fangs: [0.7, 3, 0.7],
       maul: [2.5, 2.05, 1.1], scythe: [2.5, 0.7, 2.7], lance: [0.25, 1.5, 3.2], cannon: [1.9, 2.6, 1.5],
@@ -243,6 +243,8 @@ export const xianxia: Theme = {
     Blood: () => import('../render/xianxia/Blood'),
     Player: () => import('../render/xianxia/Player'),
     Boss: () => import('../render/xianxia/Boss'),
+    Enemies: () => import('../render/xianxia/Enemies'),
+    Projectiles: () => import('../render/xianxia/Projectiles'),
   },
   load: () => import('./xianxia.load').then((m) => m.ready),
 }

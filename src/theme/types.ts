@@ -89,6 +89,8 @@ export interface ThemeRender {
   Enemies?: Lazy
   Player?: Lazy
   Boss?: Lazy
+  /** 飞行物：敌人子弹、玩家的飞矛 / 远程弹 / 回旋镰，以及榴弹和导弹的下落物 */
+  Projectiles?: Lazy
 }
 
 /** 局内横幅与提示 */

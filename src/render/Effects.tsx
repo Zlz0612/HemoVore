@@ -1,4 +1,4 @@
-import { useMemo, useRef } from 'react'
+import { lazy, Suspense, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { slashes, spikes, waves } from '../game/fx'
@@ -14,6 +14,8 @@ const _p = new THREE.Vector3()
 const _s = new THREE.Vector3()
 const UP = new THREE.Vector3(0, 1, 0)
 const FX = THEME.colors.fx, PICKUP = THEME.colors.pickup
+// 主题可以整组替换飞行物的外形；判定和轨迹都在 world.ts，换外形不影响玩法
+const ProjectilesT = THEME.render.Projectiles ? lazy(THEME.render.Projectiles) : null
 
 const flatDisc = () => new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2)
 
@@ -329,9 +331,13 @@ export function Effects() {
       <Rings />
       <Slashes />
       <Spikes />
-      <Bullets />
-      <Spears />
-      <Bolts />
+      {ProjectilesT ? <Suspense fallback={null}><ProjectilesT /></Suspense> : (
+        <>
+          <Bullets />
+          <Spears />
+          <Bolts />
+        </>
+      )}
       <Coins />
       <Orbs />
     </>
