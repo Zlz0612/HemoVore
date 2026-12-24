@@ -60,13 +60,16 @@ function Stick() {
 interface BtnProps {
   cls: string; name: string; icon?: string; color?: string
   ready?: boolean; cdv?: [number, number]
+  /** 能量 [现有, 需要]：不够时在按键上显示 */
+  charge?: [number, number]
   onDown: () => void; onUp?: () => void
   onDrag?: (dx: number, dy: number) => void
 }
-function Btn({ cls, name, icon, color, ready = true, cdv, onDown, onUp, onDrag }: BtnProps) {
+function Btn({ cls, name, icon, color, ready = true, cdv, charge, onDown, onUp, onDrag }: BtnProps) {
   const st = useRef({ id: -1, x: 0, y: 0 })
   const [held, setHeld] = useState(false)
   const left = cdv ? cdv[0] : 0
+  const lack = charge && charge[0] < charge[1] && left <= 0
   const up = (e: PE) => {
     if (e.pointerId !== st.current.id) return
     st.current.id = -1; setHeld(false); onUp?.()
@@ -74,16 +77,18 @@ function Btn({ cls, name, icon, color, ready = true, cdv, onDown, onUp, onDrag }
   return (
     <div role="button" aria-label={name} className={`t-btn ${cls} ${held ? 'held' : ''} ${ready && left <= 0 ? '' : 'off'}`} style={color ? { ['--rc']: color } as CSSProperties : undefined}
       onPointerDown={(e) => {
-        if (st.current.id !== -1) return
-        e.currentTarget.setPointerCapture(e.pointerId)
+        // 总是以最新的手指为准：系统手势可能吞掉上一次的抬起事件，不能让按键从此失灵
         st.current = { id: e.pointerId, x: e.clientX, y: e.clientY }
         setHeld(true); onDown()
+        try { e.currentTarget.setPointerCapture(e.pointerId) } catch { /* 抓不住也不影响点击 */ }
       }}
       onPointerMove={(e) => { if (e.pointerId === st.current.id) onDrag?.(e.clientX - st.current.x, e.clientY - st.current.y) }}
       onPointerUp={up} onPointerCancel={up} onLostPointerCapture={up}>
       {left > 0 && cdv && <div className="t-cd" style={{ ['--cd']: `${(left / cdv[1]) * 360}deg` } as CSSProperties} />}
+      {lack && <div className="t-charge" style={{ transform: `scaleY(${charge[0] / charge[1]})` }} />}
       {icon && <b>{icon}</b>}
       <span>{name}</span>
+      {lack && <small>{Math.floor(charge[0])}/{charge[1]}</small>}
       {left > 0.95 && <i>{Math.ceil(left)}</i>}
     </div>
   )
@@ -112,7 +117,7 @@ export function TouchControls({ ui }: { ui: UIState }) {
       <Btn cls="t-spear" name={H.spear} cdv={ui.cds.spear} ready={ui.blood >= SPEAR_COST}
         onDown={() => { input.rmb = true; input.rmbPressed = true }} onUp={() => { input.rmb = false }} />
       <Btn cls="t-devour" name={H.devour} cdv={ui.cds.devour} onDown={press('KeyF')} />
-      <Btn cls="t-nova" name={H.nova} cdv={ui.cds.nova} ready={ui.blood >= NOVA_COST} onDown={press('KeyQ')} />
+      <Btn cls="t-nova" name={H.nova} cdv={ui.cds.nova} ready={ui.blood >= NOVA_COST} charge={[ui.blood, NOVA_COST]} onDown={press('KeyQ')} />
       {ui.loadout.length > 1 && <Btn cls="t-weapon" name={TOUCH_TEXT.weapon} color={W_RARITY_COLOR[w.rarity]} icon={`${ui.loadout.indexOf(ui.weapon) + 1}/${ui.loadout.length}`} onDown={press('Tab')} />}
     </div>
   )

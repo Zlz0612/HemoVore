@@ -59,7 +59,7 @@ const mkPlayer = () => ({
   atkActive: false, atkStep: 0, atkT: 0, atkHit: false, atkQueued: false, nextStep: 0, comboIdle: 0, swingId: 0,
   dashT: 0, dashCd: 0, dashDx: 0, dashDz: 0, dashId: 0, iframe: 0, hurtT: 0,
   devourT: -1, devourDur: 0, devourTarget: -1 as number, devourBoss: false,
-  novaT: -1, spearCd: 0, formT: 0, evolve: 0, dead: false, absorbing: 0, atkYaw: 0, inputLock: 0, novaCd: 0, devourCd: 0, stunT: 0, cdMul: 1,
+  novaT: -1, novaWant: false, spearCd: 0, formT: 0, evolve: 0, dead: false, absorbing: 0, atkYaw: 0, inputLock: 0, novaCd: 0, devourCd: 0, stunT: 0, cdMul: 1,
   // 升级属性
   dmgMul: 1, atkSpeed: 1, lifesteal: 0, absorbMul: 1, spearCount: 1, spearMul: 1, spearBoom: false,
   dashCdMul: 1, dashDmg: false, orbs: 0, corpse: false, thorns: 0, devourMul: 1, massMul: 1,
@@ -432,9 +432,9 @@ function hurtPlayer(dmg: number, sx: number, sz: number, knock = 6) {
   if (p.iframe > 0 || p.devourT >= 0 || p.dead || world.phase !== 'playing') return false
   dmg = Math.round(dmg * D().dmg)
   p.hp -= dmg
-  // 惩罚：失去血量，较重的攻击会打断出招并短暂硬直
+  // 惩罚：失去血量，较重的攻击会打断出招并短暂硬直。大招不打断：血和冷却已经扣了，打断等于白放
   p.blood = Math.max(0, p.blood - dmg * 0.6)
-  if (dmg >= 10) { p.atkActive = false; p.atkQueued = false; p.stunT = Math.min(0.4, 0.14 + dmg * 0.006); p.novaT = -1 }
+  if (dmg >= 10) { p.atkActive = false; p.atkQueued = false; p.stunT = Math.min(0.4, 0.14 + dmg * 0.006) }
   p.iframe = 0.45; p.hurtT = 0.25
   const dx = p.x - sx, dz = p.z - sz
   const d = Math.hypot(dx, dz) || 1
@@ -833,6 +833,9 @@ function updatePlayer(dt: number) {
     p.hp = Math.min(p.maxHp, p.hp + p.maxHp * 0.3)
   }
 
+  // 吞噬途中按的大招先记下，吞完立刻放
+  if (hit('KeyQ')) p.novaWant = true
+
   // ── 吞噬中 ──
   if (p.devourT >= 0) {
     updateDevour(dt)
@@ -882,7 +885,9 @@ function updatePlayer(dt: number) {
   if (p.devourT >= 0) return
 
   // 血爆
-  if (hit('KeyQ') && p.novaT < 0) {
+  const wantNova = p.novaWant
+  p.novaWant = false
+  if (wantNova && p.novaT < 0) {
     if (p.novaCd > 0) { flashPrompt(TX.novaCd(p.novaCd.toFixed(1)), 0.8); audio.ui() }
     else if (p.blood >= NOVA_COST) { p.blood -= NOVA_COST; p.novaT = 0; p.novaCd = NOVA_CD * p.cdMul; p.atkActive = false; audio.squelch(true) }
     else { flashPrompt(TX.novaNoBlood(NOVA_COST)); audio.ui() }

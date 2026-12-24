@@ -30,6 +30,11 @@ html:root[data-touch] .app canvas { touch-action: none; }
 .t-btn b { font-family: var(--serif); font-weight: 900; font-size: 30px; line-height: 1.1; color: var(--rc, var(--white)); }
 .t-btn i { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-style: normal; font-family: var(--num); font-weight: 700; font-size: 22px; color: var(--white); text-shadow: 0 0 6px var(--shadow), 0 0 2px var(--shadow); }
 .t-cd { position: absolute; inset: 0; background: conic-gradient(rgba(0, 0, 0, .68) var(--cd), transparent 0); }
+/* 能量不够时从下往上涨，涨满就能放 */
+.t-charge { position: absolute; inset: 0; background: var(--blood-hi); opacity: .4; transform-origin: bottom; transition: transform .15s; }
+.t-btn :is(span, small, b) { position: relative; }
+.t-btn small { font-family: var(--num); font-weight: 700; font-size: 12px; line-height: 1.2; }
+.t-nova.off { opacity: .8; }
 .t-atk { --x: 62px; --y: 58px; --d: 98px; border-color: var(--blood-hi); box-shadow: 0 0 18px -4px var(--blood-glow); }
 .t-atk span { font-size: 12px; }
 .t-dash { --x: 180px; --y: 34px; --d: 62px; }
