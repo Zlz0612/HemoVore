@@ -16,6 +16,7 @@ const UP = new THREE.Vector3(0, 1, 0)
 const FX = THEME.colors.fx, PICKUP = THEME.colors.pickup
 // 主题可以整组替换飞行物的外形；判定和轨迹都在 world.ts，换外形不影响玩法
 const ProjectilesT = THEME.render.Projectiles ? lazy(THEME.render.Projectiles) : null
+const UltimateT = THEME.render.Ultimate ? lazy(THEME.render.Ultimate) : null
 
 const flatDisc = () => new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2)
 
@@ -160,7 +161,7 @@ function Spikes() {
   useFrame(() => {
     let n = 0
     for (const s of spikes) {
-      if (!s.active || s.t < 0) continue
+      if (!s.active || s.t < 0 || (s.ult && UltimateT)) continue
       const k = s.t / s.dur
       const grow = k < 0.12 ? 1 - Math.pow(1 - k / 0.12, 3) : k > 0.6 ? Math.max(0, 1 - (k - 0.6) / 0.4) : 1
       _e.set(s.tx, 0, s.tz)
@@ -331,6 +332,7 @@ export function Effects() {
       <Rings />
       <Slashes />
       <Spikes />
+      {UltimateT && <Suspense fallback={null}><UltimateT /></Suspense>}
       {ProjectilesT ? <Suspense fallback={null}><ProjectilesT /></Suspense> : (
         <>
           <Bullets />

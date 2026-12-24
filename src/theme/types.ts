@@ -92,6 +92,8 @@ export interface ThemeRender {
   Boss?: Lazy
   /** 飞行物：敌人子弹、玩家的飞矛 / 远程弹 / 回旋镰，以及榴弹和导弹的下落物 */
   Projectiles?: Lazy
+  /** Q 大招的地刺：读 fx.ts 的 ult，代替默认的小地刺 */
+  Ultimate?: Lazy
 }
 
 /** 局内横幅与提示 */

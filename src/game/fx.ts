@@ -64,9 +64,16 @@ export interface Wave { active: boolean; x: number; z: number; r: number; maxR: 
 export const waves: Wave[] = Array.from({ length: 24 }, () => ({ active: false, x: 0, z: 0, r: 0, maxR: 1, t: 0, dur: 0.5, r0: 1, g0: 0, b0: 0, thick: 1 }))
 let waveCursor = 0
 
-export interface Spike { active: boolean; x: number; z: number; t: number; dur: number; h: number; tx: number; tz: number; delay: number }
-export const spikes: Spike[] = Array.from({ length: 220 }, () => ({ active: false, x: 0, z: 0, t: 0, dur: 0.6, h: 2, tx: 0, tz: 0, delay: 0 }))
+export interface Spike { active: boolean; x: number; z: number; t: number; dur: number; h: number; tx: number; tz: number; delay: number; /** 大招刺出的（只给渲染用） */ ult: boolean }
+export const spikes: Spike[] = Array.from({ length: 220 }, () => ({ active: false, x: 0, z: 0, t: 0, dur: 0.6, h: 2, tx: 0, tz: 0, delay: 0, ult: false }))
 let spikeCursor = 0
+
+/** 最近一次大招：圆心、半径、玩家体型、放出后经过的时间。只给渲染用，id 每放一次加一 */
+export const ult = { active: false, id: 0, x: 0, z: 0, r: 0, size: 1, t: 0 }
+const ULT_LIFE = 2.5
+export function addUlt(x: number, z: number, r: number, size: number) {
+  ult.active = true; ult.id++; ult.x = x; ult.z = z; ult.r = r; ult.size = size; ult.t = 0
+}
 
 export const fxClock = { time: 0 }
 
@@ -187,10 +194,10 @@ export function addWave(x: number, z: number, maxR: number, dur: number, r = 2.5
   Object.assign(w, { active: true, x, z, r: 0, maxR, t: 0, dur, r0: r, g0: g, b0: b, thick })
 }
 
-export function addSpike(x: number, z: number, h: number, delay = 0, dur = 0.7) {
+export function addSpike(x: number, z: number, h: number, delay = 0, dur = 0.7, ult = false) {
   const s = spikes[spikeCursor]
   spikeCursor = (spikeCursor + 1) % spikes.length
-  Object.assign(s, { active: true, x, z, t: -delay, dur, h, tx: rand(-0.35, 0.35), tz: rand(-0.35, 0.35), delay })
+  Object.assign(s, { active: true, x, z, t: -delay, dur, h, tx: rand(-0.35, 0.35), tz: rand(-0.35, 0.35), delay, ult })
 }
 
 export function resetFx() {
@@ -204,6 +211,7 @@ export function resetFx() {
   for (const s of slashes) s.active = false
   for (const w of waves) w.active = false
   for (const s of spikes) s.active = false
+  ult.active = false
 }
 
 // ═════════════════════ 更新 ═════════════════════
@@ -276,4 +284,5 @@ export function updateFx(dt: number, tx: number, ty: number, tz: number, arriveR
     if (k >= 1) w.active = false
   }
   for (const s of spikes) if (s.active && (s.t += dt) >= s.dur) s.active = false
+  if (ult.active && (ult.t += dt) >= ULT_LIFE) ult.active = false
 }

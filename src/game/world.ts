@@ -8,7 +8,7 @@ import { buildNav, flowDir, updateNav } from './nav'
 import { WEAPONS, refineMul, type AttackDef, type WeaponDef, type WeaponId } from './weapons'
 import { FIRST_CLEAR_TICKETS, cloneMeta, saveMeta } from './meta'
 import {
-  addDecal, addGlow, addMist, addPool, addSlash, addSpike, addWave, burst, pools, resetFx, spray, stream, syncPool, updateFx,
+  addDecal, addGlow, addMist, addPool, addSlash, addSpike, addUlt, addWave, burst, pools, resetFx, spray, stream, syncPool, updateFx,
 } from './fx'
 import { audio } from './audio'
 import { down, hit, input } from './input'
@@ -782,11 +782,12 @@ function doNova() {
   if (b.active && Math.hypot(b.x - p.x, b.z - p.z) < R + b.radius) damageBoss(base * 1.3, false, true)
   for (const bl of world.bullets) if (bl.active && Math.hypot(bl.x - p.x, bl.z - p.z) < R) bl.active = false
   // 血棘环
+  addUlt(p.x, p.z, R, p.size)
   for (let r = 2; r < R; r += 1.5) {
     const n = Math.floor((r * TAU) / 1.7)
     for (let k = 0; k < n; k++) {
       const a = (k / n) * TAU + rand(-0.1, 0.1)
-      addSpike(p.x + Math.cos(a) * r, p.z + Math.sin(a) * r, rand(1.6, 3.2) * (1 - r / R * 0.4) * Math.sqrt(p.size), r / 28, 0.75)
+      addSpike(p.x + Math.cos(a) * r, p.z + Math.sin(a) * r, rand(1.6, 3.2) * (1 - r / R * 0.4) * Math.sqrt(p.size), r / 28, 0.75, true)
     }
   }
   addWave(p.x, p.z, R * 1.15, 0.5, ...FX.novaOuter, 1.4)
