@@ -27,6 +27,8 @@ import { Enemies as EnemiesV1 } from './v1/Enemies'
 import { Boss as BossV1 } from './v1/Boss'
 import { Blood as BloodV1 } from './v1/Blood'
 import { THEME } from '../theme'
+import { TOUCH } from '../device'
+import { touchAim } from '../game/touchAim'
 
 // 主题可以逐个替换风格化渲染层的部件，没写的沿用 v1
 const R = THEME.render, MENU = THEME.menuCam
@@ -52,7 +54,8 @@ function GameLoop() {
   useFrame((_, rdt) => {
     const dt = Math.min(rdt, 0.1)
     // 1) 鼠标射线 → 地面瞄准点
-    if (input.hasMouse) {
+    if (TOUCH) touchAim()
+    else if (input.hasMouse) {
       ndc.set(input.ndcX, input.ndcY)
       ray.setFromCamera(ndc, camera)
       if (ray.ray.intersectPlane(plane, hitP)) { world.aimX = hitP.x; world.aimZ = hitP.z }
@@ -79,6 +82,7 @@ function GameLoop() {
       let dist = 17 + s * 4.5 + boss - world.zoomPunch * 3
       if (p.devourT >= 0) dist *= p.devourBoss ? 0.8 : 0.85
       dist *= NEAR
+      if (TOUCH && !boss) dist *= 0.86 // 手机屏幕小，镜头拉近一点；首领太高，不拉近
       const lx = clamp((world.aimX - p.x) * 0.18, -5, 5)
       const lz = clamp((world.aimZ - p.z) * 0.18, -4.5, 4.5)
       look.set(p.x + lx, 1 + s * 0.4, p.z + lz)
@@ -173,10 +177,14 @@ export function Scene() {
   const level = useSyncExternalStore(store.subscribe, () => store.get().level)
   const A = LEVELS[level].atmos
   const setDpr = useThree((s) => s.setDpr)
+  const curDpr = useThree((s) => s.viewport.dpr)
   useEffect(() => {
     Q.high = quality === 'high'
-    setDpr(quality === 'high' ? Math.min(window.devicePixelRatio, 1.5) : Math.min(window.devicePixelRatio, 1) * 0.85)
-  }, [quality, setDpr])
+    // 手机屏幕的 CSS 像素少，倍率要给高一点才不糊
+    const cap = quality === 'high' ? (TOUCH ? 2 : 1.5) : TOUCH ? 1.25 : 1
+    setDpr(Math.min(window.devicePixelRatio, cap) * (quality === 'high' || TOUCH ? 1 : 0.85))
+    // 窗口尺寸变化（手机转屏）时 Canvas 会把倍率改回默认值，所以跟着 curDpr 再设一次
+  }, [quality, setDpr, curDpr])
   return (
     <>
       {!off('perf') && <PerformanceMonitor

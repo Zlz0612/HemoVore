@@ -4,7 +4,10 @@ import { chooseUpgrade, newGame, setPhase } from '../game/world'
 import { audio } from '../game/audio'
 import { DIFFS, EVOLVE, LAST_LEVEL, LEVELS, NOVA_COST, RARITY_COLOR, SPEAR_COST, type Difficulty } from '../game/config'
 import { WEAPONS, W_RARITY_COLOR } from '../game/weapons'
-import { FIRST_CLEAR_TICKETS } from '../game/meta'
+import { FIRST_CLEAR_TICKETS, coinText } from '../game/meta'
+import { TOUCH } from '../device'
+import { TOUCH_TEXT } from '../theme/touch'
+import { IconPause, RotateGate, TouchControls } from './TouchControls'
 import { THEME, TITLE_STYLE, switchTheme } from '../theme'
 import { Armory, Gacha, IconCoin, Wallet, openArsenal } from './Arsenal'
 import { rich } from './rich'
@@ -43,6 +46,7 @@ export function UI() {
       {ui.phase === 'paused' && <Pause ui={ui} />}
       {(ui.phase === 'dead' || ui.phase === 'victory') && <EndScreen ui={ui} />}
       <Corner ui={ui} />
+      {TOUCH && <RotateGate />}
       <div className="watermark">Zlz0612</div>
     </>
   )
@@ -91,6 +95,7 @@ const IconLock = () => (
 function Corner({ ui }: { ui: UIState }) {
   return (
     <div className="corner">
+      {TOUCH && ui.phase === 'playing' && <button onClick={() => setPhase('paused')} aria-label={TOUCH_TEXT.pause}><IconPause /></button>}
       <button onClick={toggleMute} title={T.corner.mute} aria-label={ui.muted ? T.corner.muteOff : T.corner.muteOn}><IconSound off={ui.muted} /></button>
       <button onClick={() => store.set({ quality: ui.quality === 'high' ? 'low' : 'high' })} title={T.corner.quality}>
         {ui.quality === 'high' ? T.corner.high : T.corner.low}
@@ -162,14 +167,14 @@ function HUD({ ui }: { ui: UIState }) {
             <span className="vit-num"><b>{Math.floor(ui.blood)}</b><i>/ 100</i></span>
           </div>
         </div>
-        <div className="skills">
+        {!TOUCH && <div className="skills">
           <Skill k={H.keyLeft} name={WEAPONS[ui.weapon].name} sub={H.comboHits(WEAPONS[ui.weapon].combo.length)} active />
           <Skill k={H.keyRight} name={H.spear} sub={H.cost(SPEAR_COST)} ready={ui.blood >= SPEAR_COST} cdv={ui.cds.spear} />
           <Skill k={H.keySpace} name={H.dash} sub={H.dashSub} cdv={ui.cds.dash} />
           <Skill k="F" name={H.devour} sub={H.devourSub} cdv={ui.cds.devour} />
           <Skill k="Q" name={H.nova} sub={H.cost(NOVA_COST)} ready={ui.blood >= NOVA_COST} glow={ui.blood >= NOVA_COST && ui.cds.nova[0] <= 0} cdv={ui.cds.nova} />
-        </div>
-        {ui.loadout.length > 1 && (
+        </div>}
+        {!TOUCH && ui.loadout.length > 1 && (
           <div className="wstrip" aria-label={H.weaponSlots}>
             {ui.loadout.map((id, i) => (
               <div key={id} className={`wslot ${ui.weapon === id ? 'on' : ''}`} style={{ ['--rc' as string]: W_RARITY_COLOR[WEAPONS[id].rarity] }}>
@@ -193,7 +198,8 @@ function HUD({ ui }: { ui: UIState }) {
       )}
 
       <Banner ui={ui} />
-      {ui.showHelp && ui.wave === 1 && <Help />}
+      {!TOUCH && ui.showHelp && ui.wave === 1 && <Help />}
+      {TOUCH && ui.phase === 'playing' && <TouchControls ui={ui} />}
     </div>
   )
 }
@@ -291,7 +297,7 @@ function Title() {
         <div className="title-keys">
           {T.title.keys.map((k) => <div key={k}>{rich(k)}</div>)}
         </div>
-        {matchMedia('(pointer: coarse)').matches && <div className="title-warn">{T.title.touchWarn}</div>}
+        {TOUCH && !matchMedia('(display-mode: standalone)').matches && <div className="title-warn">{TOUCH_TEXT.hint}</div>}
       </div>
       <button className="btn-theme" onClick={switchTheme}>{THEME.switchTo.label}</button>
       <div className="credit">{T.title.credit}</div>
@@ -395,7 +401,7 @@ function Pause({ ui }: { ui: UIState }) {
       <div className="up-sub">{T.hud.level(LEVELS[ui.level].id, LEVELS[ui.level].name)} · {DIFFS[ui.difficulty].name}</div>
       <Wallet meta={ui.meta} />
       <div className="menu">
-        <button className="primary" onClick={() => setPhase('playing')} autoFocus>{T.pause.resume}</button>
+        <button className="primary" onClick={() => { audio.init(); setPhase('playing') }} autoFocus>{T.pause.resume}</button>
         <div className="pause-arsenal">
           <button onClick={() => openArsenal('armory')}>{T.pause.armory}</button>
           <button className={ui.meta.tickets > 0 ? 'hot' : ''} onClick={() => openArsenal('gacha')}>
@@ -430,7 +436,7 @@ function EndScreen({ ui }: { ui: UIState }) {
       <div className="loot">
         <span><IconCoin /> {E.coins} <b>+{ui.runCoins}</b></span>
         {ui.runTickets > 0 && <span className="loot-t">{E.firstClear} · {E.tickets} <b>+{ui.runTickets}</b></span>}
-        <span className="loot-w">{E.owned} <IconCoin /> {ui.meta.coins} · {E.tickets} {ui.meta.tickets}</span>
+        <span className="loot-w">{E.owned} <IconCoin /> {coinText(ui.meta)} · {E.tickets} {ui.meta.tickets}</span>
       </div>
       {ui.justUnlocked >= 0 && <div className="unlock-note">{E.unlocked(LEVELS[ui.justUnlocked].id, LEVELS[ui.justUnlocked].name)}</div>}
       <div className="stats">

@@ -4,7 +4,7 @@ import { store, type UIState } from '../game/store'
 import { setPhase, syncLoadout } from '../game/world'
 import { audio } from '../game/audio'
 import {
-  DUP_REFUND, GACHA_RATES, MAX_SLOTS, PITY, TICKET_10_COST, TICKET_COST, buyTickets, cloneMeta, drawOnce, equip, saveMeta, unequip, type DrawResult, type Meta,
+  DUP_REFUND, GACHA_RATES, MAX_SLOTS, PITY, TICKET_10_COST, TICKET_COST, buyTickets, canAfford, cloneMeta, coinText, drawOnce, equip, saveMeta, unequip, type DrawResult, type Meta,
 } from '../game/meta'
 import { MAX_REFINE, RARITY_NAME, WEAPONS, WEAPON_LIST, W_RARITY_COLOR, refineMul, type WeaponDef, type WeaponId } from '../game/weapons'
 import { THEME } from '../theme'
@@ -50,7 +50,7 @@ export const IconTicket = () => (
 export function Wallet({ meta }: { meta: Meta }) {
   return (
     <div className="wallet">
-      <span title={A.coinTip}><IconCoin /><b>{meta.coins}</b></span>
+      <span title={A.coinTip}><IconCoin /><b>{coinText(meta)}</b></span>
       <span title={A.ticketTip} className="w-ticket"><IconTicket /><b>{meta.tickets}</b></span>
     </div>
   )
@@ -212,15 +212,15 @@ export function Gacha({ ui }: { ui: UIState }) {
         </div>
         <div className="altar-actions">
           <div className="altar-col">
-            <button className="btn-ghost" onClick={() => buy(1)} disabled={m.coins < TICKET_COST}>{G.buy1}<small><IconCoin /> {TICKET_COST}</small></button>
-            <button className="btn-ghost" onClick={() => buy(10)} disabled={m.coins < TICKET_10_COST}>{G.buy10}<small><IconCoin /> {TICKET_10_COST}{G.discount}</small></button>
+            <button className="btn-ghost" onClick={() => buy(1)} disabled={!canAfford(m, TICKET_COST)}>{G.buy1}<small><IconCoin /> {TICKET_COST}</small></button>
+            <button className="btn-ghost" onClick={() => buy(10)} disabled={!canAfford(m, TICKET_10_COST)}>{G.buy10}<small><IconCoin /> {TICKET_10_COST}{G.discount}</small></button>
           </div>
           <div className="altar-col">
             <button className="btn-start sm" onClick={() => draw(1)} disabled={m.tickets < 1}>{G.draw1}</button>
             <button className="btn-start sm" onClick={() => draw(10)} disabled={m.tickets < 10}>{G.draw10}</button>
           </div>
         </div>
-        {m.tickets < 1 && m.coins < TICKET_COST && <div className="altar-hint">{G.poor}</div>}
+        {m.tickets < 1 && !canAfford(m, TICKET_COST) && <div className="altar-hint">{G.poor}</div>}
       </div>
 
       {ui.gacha && (

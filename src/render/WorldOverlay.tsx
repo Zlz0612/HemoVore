@@ -3,6 +3,7 @@ import { useEffect, useRef } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
 import * as THREE from 'three'
 import { world } from '../game/world'
+import { TOUCH } from '../device'
 
 const v = new THREE.Vector3()
 const NUM_COLORS = ['#f3e6e6', '#ffb020', '#ff3040', '#40ff90']
@@ -76,7 +77,7 @@ export function WorldOverlay() {
         el.style.fontSize = d.kind === 1 ? '30px' : d.kind === 2 ? '22px' : '19px'
       }
       const k = d.t / 0.9
-      const pop = d.t < 0.08 ? 0.6 + (d.t / 0.08) * 0.9 : 1.5 - Math.min(0.5, (d.t - 0.08) * 3)
+      const pop = (TOUCH ? 0.72 : 1) * (d.t < 0.08 ? 0.6 + (d.t / 0.08) * 0.9 : 1.5 - Math.min(0.5, (d.t - 0.08) * 3))
       const x = (v.x * 0.5 + 0.5) * W, y = (-v.y * 0.5 + 0.5) * H - k * 46
       el.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0) translate(-50%, -50%) scale(${pop.toFixed(2)})`
       el.style.opacity = String(k < 0.65 ? 1 : 1 - (k - 0.65) / 0.35)

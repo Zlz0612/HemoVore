@@ -157,7 +157,6 @@ export const hemo: Theme = {
       demo: { name: 'Demo 模式', sub: '风格化画面' },
       meta: ['3 张地图', '8 把武器', '每关约 6–10 分钟', '键盘 + 鼠标'],
       keys: ['**WASD** 移动', '**左键** 连击', '**右键** 血矛', '**空格** 冲刺', '**F** 吞噬', '**Q** 血爆', '**1/2/3** 切换武器'],
-      touchWarn: '检测到触屏设备：本作需要键盘与鼠标操作，建议在电脑上游玩。',
       credit: 'Web Demo · React Three Fiber · 角色 Mixamo · 场景贴图 Poly Haven (CC0) · 程序化音效',
     },
     levels: {

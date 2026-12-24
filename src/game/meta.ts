@@ -16,6 +16,8 @@ export interface Meta {
   cleared: number[]
 }
 
+/** 试玩用：金币无限，兑换不扣钱。存档里的真实余额照常累计，改回 false 就恢复 */
+export const INFINITE_COINS: boolean = true
 export const TICKET_COST = 120
 export const TICKET_10_COST = 1080
 export const PITY = 10
@@ -50,11 +52,15 @@ export function saveMeta(m: Meta) {
 
 export const cloneMeta = (m: Meta): Meta => ({ ...m, weapons: { ...m.weapons }, loadout: [...m.loadout], cleared: [...m.cleared] })
 
+export const canAfford = (m: Meta, cost: number) => INFINITE_COINS || m.coins >= cost
+/** 界面上显示的余额 */
+export const coinText = (m: Meta) => (INFINITE_COINS ? '∞' : String(m.coins))
+
 /** 用金币兑换抽卡次数；返回是否成功 */
 export function buyTickets(m: Meta, n: 1 | 10) {
   const cost = n === 10 ? TICKET_10_COST : TICKET_COST
-  if (m.coins < cost) return false
-  m.coins -= cost
+  if (!canAfford(m, cost)) return false
+  if (!INFINITE_COINS) m.coins -= cost
   m.tickets += n
   return true
 }

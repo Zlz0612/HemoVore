@@ -9,7 +9,9 @@ import { devAPI, world } from './game/world'
 import { input } from './game/input'
 import { audio } from './game/audio'
 import { THEME, applyTheme } from './theme'
+import { TOUCH } from './device'
 import './styles.css'
+import './touch.css'
 
 applyTheme()
 
@@ -23,7 +25,7 @@ function App() {
   return (
     <div className="app" ref={wrap}>
       <Canvas
-        dpr={[1, 1.5]}
+        dpr={[1, TOUCH ? 2 : 1.5]}
         shadows
         gl={{ antialias: false, powerPreference: 'high-performance', stencil: false }}
         camera={{ fov: 42, near: 0.5, far: 260, position: [40, 26, 40] }}

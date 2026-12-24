@@ -152,7 +152,6 @@ export interface UIText {
     meta: string[]
     /** 富文本 */
     keys: string[]
-    touchWarn: string
     credit: string
   }
   levels: {

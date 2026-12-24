@@ -845,6 +845,7 @@ function updatePlayer(dt: number) {
   if (down('KeyS', 'ArrowDown')) mz += 1
   if (down('KeyA', 'ArrowLeft')) mx -= 1
   if (down('KeyD', 'ArrowRight')) mx += 1
+  mx += input.moveX; mz += input.moveZ
   const ml = Math.hypot(mx, mz)
   if (ml > 0) { mx /= ml; mz /= ml }
 

@@ -146,7 +146,6 @@ export const xianxia: Theme = {
       demo: null,
       meta: ['第一关可玩', '8 件法宝', '一局约 6–10 分钟', '键盘 + 鼠标'],
       keys: ['**WASD** 移动', '**左键** 连击', '**右键** 灵剑', '**空格** 遁影', '**F** 夺元', '**Q** 噬灵', '**1/2/3** 切换法宝'],
-      touchWarn: '检测到触屏设备：本作需要键盘与鼠标操作，建议在电脑上游玩。',
       credit: 'Web Demo · React Three Fiber · 程序化音效',
     },
     levels: {

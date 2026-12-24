@@ -6,6 +6,9 @@ export const input = {
   lmb: false, rmb: false,
   lmbPressed: false, rmbPressed: false,
   hasMouse: false,
+  /** 触屏：摇杆方向（长度 0–1）、拖动攻击键指定的瞄准方向；x 向右，z 向屏幕下方 */
+  moveX: 0, moveZ: 0,
+  aimX: 0, aimZ: 0,
 }
 
 let bound = false
@@ -20,17 +23,21 @@ export function bindInput(el: HTMLElement) {
   })
   window.addEventListener('keyup', (e) => input.keys.delete(e.code))
   window.addEventListener('blur', () => { input.keys.clear(); input.lmb = input.rmb = false })
+  // 手指由 ui/TouchControls 处理，这里只管鼠标，否则松开摇杆会被当成松开左键
   el.addEventListener('pointermove', (e) => {
+    if (e.pointerType === 'touch') return
     const r = el.getBoundingClientRect()
     input.ndcX = ((e.clientX - r.left) / r.width) * 2 - 1
     input.ndcY = -((e.clientY - r.top) / r.height) * 2 + 1
     input.hasMouse = true
   })
   el.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'touch') return
     if (e.button === 0) { input.lmb = true; input.lmbPressed = true }
     if (e.button === 2) { input.rmb = true; input.rmbPressed = true }
   })
   window.addEventListener('pointerup', (e) => {
+    if (e.pointerType === 'touch') return
     if (e.button === 0) input.lmb = false
     if (e.button === 2) input.rmb = false
   })
