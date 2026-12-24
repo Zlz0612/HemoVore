@@ -249,5 +249,6 @@ export const xianxia: Theme = {
     Enemies: () => import('../render/xianxia/Enemies'),
     Projectiles: () => import('../render/xianxia/Projectiles'),
   },
+  sound: () => import('./xianxia.sound'),
   load: () => import('./xianxia.load').then((m) => m.ready),
 }

@@ -122,14 +122,16 @@ function HUD({ ui }: { ui: UIState }) {
   const hpR = ui.hp / ui.maxHp
   const lv = LEVELS[ui.level]
   const H = T.hud
+  // 首领被吞掉之后到结算之前，仍然算在终局里
+  const finale = !!ui.boss || ui.wave >= ui.waveTotal
   return (
     <div className="hud">
       <div className="hud-tl">
         <div className="logo-sm">{H.logo}</div>
         <div className="lvl">{H.level(lv.id, lv.name)}</div>
         <div className="wave">
-          {ui.boss ? H.finalWave : H.wave(ui.wave, ui.waveTotal - 1)}
-          {!ui.boss && ui.wave > 0 && <span className="left">{H.left} {ui.killsLeft}</span>}
+          {finale ? H.finalWave : H.wave(ui.wave, ui.waveTotal - 1)}
+          {!finale && ui.wave > 0 && <span className="left">{H.left} {ui.killsLeft}</span>}
         </div>
         <div className="kills">{H.kills} {ui.kills}<span className="hud-coin"><IconCoin />{ui.runCoins}</span></div>
         <div className="stage">

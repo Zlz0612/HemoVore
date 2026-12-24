@@ -176,7 +176,7 @@ button:focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; }
 .skill-cd { position: absolute; inset: -20%; background: conic-gradient(rgba(0,0,0,.68) var(--cd), transparent 0); }
 .skill-cdn { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-family: var(--num); font-size: 22px; font-weight: 700; color: var(--white); text-shadow: 0 0 6px var(--shadow), 0 0 2px var(--shadow); z-index: 2; }
 
-.prompt { position: absolute; left: 50%; bottom: 190px; transform: translateX(-50%); font-size: 18px; font-weight: 800; letter-spacing: 2px; color: var(--white);
+.prompt { position: absolute; left: 50%; bottom: 216px; transform: translateX(-50%); font-size: 18px; font-weight: 800; letter-spacing: 2px; color: var(--white);
   text-shadow: 0 0 12px var(--blood-hi), 0 2px 2px var(--shadow); animation: pulse .6s infinite alternate; white-space: nowrap; }
 .stunned { position: absolute; left: 50%; top: 58%; transform: translateX(-50%); color: var(--danger); font-size: 20px; letter-spacing: .5em; font-weight: 700; text-shadow: 0 0 12px var(--danger-glow); animation: stunPop .25s ease-out; }
 

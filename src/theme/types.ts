@@ -1,6 +1,7 @@
 // 主题：同一套玩法换一套题材。这里列出的就是主题能覆盖的全部内容——
-// 名称、描述、图标字、颜色、氛围、渲染组件。数值不在类型里，写进主题文件会直接编译报错。
+// 名称、描述、图标字、颜色、氛围、渲染组件、配乐音色。数值不在类型里，写进主题文件会直接编译报错。
 import type { ComponentType } from 'react'
+import type { SoundKit } from '../game/audio'
 import type { Atmos, Difficulty, EnemyType, Rarity } from '../game/config'
 import type { WeaponId, WeaponRarity } from '../game/weapons'
 
@@ -234,6 +235,8 @@ export interface Theme {
   /** 标题页和选关页的环绕镜头：离场地中心的距离、机位高度、看向的高度 */
   menuCam: { r: number; y: number; look: number }
   render: ThemeRender
+  /** 配乐和「血肉」音效；没写就用原版的。动态导入，别的主题不会下载 */
+  sound?: () => Promise<{ default: SoundKit }>
   /** 首次渲染前要等的东西（样式表、字体），用动态导入，别的主题不会下载 */
   load?: () => Promise<unknown>
 }

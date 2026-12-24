@@ -1,7 +1,21 @@
 // 全程序化音效 + 音乐（WebAudio），无需任何音频资源文件
 type Bus = GainNode
 
-class AudioEngine {
+/** 主题自带的配乐和「血肉」音效。只管声音：不设置就用本文件里的原版 */
+export interface SoundKit {
+  /** 每分钟拍数，按战斗强度（0 平静 1 交战 2 首领） */
+  bpm(intensity: number): number
+  /** 开始一局：准备采样、接上铺底音；返回停止函数 */
+  start(a: AudioEngine): () => void
+  /** 第 s 个十六分音符（从开局起累加） */
+  step(a: AudioEngine, s: number, t: number, intensity: number): void
+  /** 代替 squelch 的音效 */
+  squelch(a: AudioEngine, t: number, big: boolean): void
+}
+
+export class AudioEngine {
+  kit: SoundKit | null = null
+  private kitStop: (() => void) | null = null
   ctx: AudioContext | null = null
   master!: GainNode
   sfx!: Bus
@@ -58,24 +72,24 @@ class AudioEngine {
     this.last[name] = now
     return true
   }
-  private noiseSrc(rate = 1) {
+  noiseSrc(rate = 1) {
     const s = this.ctx!.createBufferSource()
     s.buffer = this.noise
     s.playbackRate.value = rate
     s.loop = true
     return s
   }
-  private gain(v: number, out: AudioNode = this.sfx, verb = 0) {
+  gain(v: number, out: AudioNode = this.sfx, verb = 0) {
     const g = this.ctx!.createGain(); g.gain.value = v; g.connect(out)
     if (verb > 0) { const s = this.ctx!.createGain(); s.gain.value = verb; g.connect(s).connect(this.verbSend) }
     return g
   }
-  private env(g: GainNode, t: number, a: number, peak: number, dec: number) {
+  env(g: GainNode, t: number, a: number, peak: number, dec: number) {
     g.gain.setValueAtTime(0.0001, t)
     g.gain.exponentialRampToValueAtTime(peak, t + a)
     g.gain.exponentialRampToValueAtTime(0.0001, t + a + dec)
   }
-  private tone(type: OscillatorType, f0: number, f1: number, t: number, dur: number, vol: number, verb = 0.2, out?: AudioNode) {
+  tone(type: OscillatorType, f0: number, f1: number, t: number, dur: number, vol: number, verb = 0.2, out?: AudioNode) {
     const ctx = this.ctx!
     const o = ctx.createOscillator(); o.type = type
     o.frequency.setValueAtTime(f0, t)
@@ -84,7 +98,7 @@ class AudioEngine {
     this.env(g, t, 0.005, vol, dur)
     o.connect(g); o.start(t); o.stop(t + dur + 0.05)
   }
-  private hiss(t: number, dur: number, vol: number, type: BiquadFilterType, f0: number, f1: number, q = 1, verb = 0.15, rate = 1) {
+  hiss(t: number, dur: number, vol: number, type: BiquadFilterType, f0: number, f1: number, q = 1, verb = 0.15, rate = 1) {
     const ctx = this.ctx!
     const n = this.noiseSrc(rate)
     const f = ctx.createBiquadFilter(); f.type = type; f.Q.value = q
@@ -113,6 +127,7 @@ class AudioEngine {
   squelch(big = false) {
     if (!this.ok('squelch', big ? 60 : 70)) return
     const ctx = this.ctx!, t = ctx.currentTime
+    if (this.kit) { this.kit.squelch(this, t, big); return }
     const n = this.noiseSrc(0.6)
     const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 6
     const dur = big ? 0.45 : 0.22
@@ -230,6 +245,13 @@ class AudioEngine {
   startMusic() {
     if (!this.ctx || this.timer !== null) return
     const ctx = this.ctx
+    if (this.kit) {
+      this.kitStop = this.kit.start(this)
+      this.nextT = ctx.currentTime + 0.1
+      this.step = 0
+      this.timer = window.setInterval(() => this.scheduleKit(this.kit!), 50)
+      return
+    }
     // 底噪 drone
     const filt = ctx.createBiquadFilter(); filt.type = 'lowpass'; filt.frequency.value = 220; filt.Q.value = 3
     const g = ctx.createGain(); g.gain.value = 0.0001
@@ -243,11 +265,22 @@ class AudioEngine {
   }
   stopMusic() {
     if (this.timer !== null) { clearInterval(this.timer); this.timer = null }
+    if (this.kitStop) { this.kitStop(); this.kitStop = null }
     if (this.drone && this.ctx) {
       const t = this.ctx.currentTime
       this.drone.g.gain.setTargetAtTime(0.0001, t, 0.4)
       this.drone.osc.forEach((o) => o.stop(t + 2))
       this.drone = null
+    }
+  }
+  private scheduleKit(kit: SoundKit) {
+    const now = this.ctx!.currentTime
+    // 页面在后台时定时器会变慢：错过的拍子直接跳过，不要回来时一起响
+    if (this.nextT < now - 0.2) this.nextT = now + 0.05
+    while (this.nextT < now + 0.15) {
+      kit.step(this, this.step, this.nextT, this.intensity)
+      this.nextT += 60 / kit.bpm(this.intensity) / 4
+      this.step++
     }
   }
   private schedule() {
@@ -286,7 +319,7 @@ class AudioEngine {
       ;[1, 1.19, 1.5].forEach((r) => this.tone('sawtooth', root * r * 2, root * r * 2, t, 0.5, 0.05, 0.6, m))
     }
   }
-  private mHiss(t: number, dur: number, vol: number, type: BiquadFilterType, f0: number, f1: number) {
+  mHiss(t: number, dur: number, vol: number, type: BiquadFilterType, f0: number, f1: number) {
     const ctx = this.ctx!
     const n = this.noiseSrc()
     const f = ctx.createBiquadFilter(); f.type = type

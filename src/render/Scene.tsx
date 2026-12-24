@@ -205,13 +205,14 @@ export function Scene() {
       )}
       <GameLoop />
       {demo ? (
-        <Suspense fallback={null}>
-          {!off('city') && <CityS level={level} key={'c' + level} />}
-          {!off('blood') && <BloodS />}
-          <EnemiesS />
-          <PlayerS />
-          <BossS />
-        </Suspense>
+        // 每个部件各用一个 Suspense：共用的话，任何一个还没载入都会让其他部件算好的贴图和几何体作废重算
+        <>
+          {!off('city') && <Suspense fallback={null}><CityS level={level} key={'c' + level} /></Suspense>}
+          {!off('blood') && <Suspense fallback={null}><BloodS /></Suspense>}
+          <Suspense fallback={null}><EnemiesS /></Suspense>
+          <Suspense fallback={null}><PlayerS /></Suspense>
+          <Suspense fallback={null}><BossS /></Suspense>
+        </>
       ) : (
         <>
           {!off('city') && <City level={level} key={'c' + level} />}

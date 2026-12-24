@@ -123,7 +123,7 @@ function collect(v, at, out) {
   else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) collect(x, `${at}.${k}`, out)
   return out
 }
-const { render: _r, load: _l, ...texts } = xian.theme
+const { render: _r, load: _l, sound: _s, ...texts } = xian.theme
 const strings = collect(texts, 'theme', [])
 for (const [at, s] of strings) {
   const t = s.replace(/\s+/g, '') // 「血 噬」这类带空格的也要查出来
@@ -132,7 +132,7 @@ for (const [at, s] of strings) {
   if (/undefined|null|\[object/.test(s)) fail('残留词', `${at} 有缺失的值：${s}`)
 }
 // 原版有字、修仙版却留空或写了占位词，就是漏写（未开放的关卡除外）
-const { render: _h, load: _hl, ...hemoTexts } = hemo.theme
+const { render: _h, load: _hl, sound: _hs, ...hemoTexts } = hemo.theme
 const had = new Map(collect(hemoTexts, 'theme', []))
 for (const [at, s] of strings) {
   const lv = at.match(/^theme\.levels\.(\d)/)
@@ -172,6 +172,9 @@ for (const file of walk(path.join(root, 'src'))) {
     if (/[\u4e00-\u9fff]/.test(l.replace(/(^|[^:])\/\/.*$/, '$1')) || LATIN.some((w) => l.includes(w))) fail('写死文案', `${rel}:${i + 1} ${l.trim().slice(0, 100)}`)
   })
 }
+
+// 原版必须用自己的配乐、音效和渲染层
+if (hemo.theme.sound || hemo.theme.load || Object.keys(hemo.theme.render).length) fail('原版', 'hemo 不能带 sound / load / render')
 
 // ───────── 5. 存档键与 index.html ─────────
 const expectKeys = (t, p) => { const wrong = t.read.filter((k) => !k.startsWith(p)); if (wrong.length) fail('存档', `${t.theme.id} 读了别的主题的键：${wrong.join()}`); const want = ['diff', 'meta', 'unlocked'].map((k) => p + k).join(); if (t.keys.join() !== want) fail('存档', `${t.theme.id} 的键是 ${t.keys.join()}，应为 ${want}`) }

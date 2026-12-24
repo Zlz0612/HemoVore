@@ -108,6 +108,8 @@
 /* 山雾比原版亮，压在画面上的小字加一点描边 */
 :root[data-theme="xianxia"] :is(.lvl, .kills, .wslot-tip, .credit, .title-meta, .title-en, .title-tag, .title-keys) { text-shadow: 0 0 4px var(--shadow), 0 1px 2px var(--shadow); }
 :root[data-theme="xianxia"] .credit { color: var(--mute); }
+/* 横幅副标题常压在发亮的灵气飘带上，描边加重 */
+:root[data-theme="xianxia"] .banner-sub { text-shadow: 0 0 3px var(--shadow), 0 0 6px var(--shadow), 0 0 12px var(--shadow), 0 1px 3px var(--shadow); }
 
 @media (max-height: 800px) {
   :root[data-theme="xianxia"] .title-cn { font-size: clamp(100px, 13vw, 180px); }
