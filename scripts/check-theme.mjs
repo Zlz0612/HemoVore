@@ -1,6 +1,6 @@
 // 检查换主题有没有动到玩法，以及文案有没有漏换。运行：npm run check:theme
 //   1. 两个主题分别加载 config / weapons / arena / meta，逐项比较，只有白名单里的文字、颜色、氛围可以不同
-//      修仙版只开放第一关；src/game 里只能按固定的几项取主题，不能按主题写分支
+//      两个主题都开放全部三关；src/game 里只能按固定的几项取主题，不能按主题写分支
 //   2. 描述和提示里的数字必须和原版一致（换皮不能改效果）
 //   3. 修仙文案里没有都市、血族的词
 //   4. 源码里没有绕过主题的写死中文
@@ -37,13 +37,12 @@ const hemo = await load('hemo')
 const xian = await load('xianxia')
 
 // ───────── 1. 逐项比较 ─────────
-const LEVEL = String.raw`(name|place|desc|size|feature|closed|waves\.\d+\.(title|sub)|boss\.(name|sub)|atmos\.(bg|fog|fogD|sky|ground|key|rim|light\.(sky|key|rim|ambient))|arena\.name)`
+const LEVEL = String.raw`(name|place|desc|size|feature|waves\.\d+\.(title|sub)|boss\.(name|sub)|atmos\.(bg|fog|fogD|sky|ground|key|rim|light\.(sky|key|rim|ambient))|arena\.name)`
 const WEAPON = String.raw`(name|style|desc|icon|color\.\d)`
 const ALLOW = [
   String.raw`config\.ENEMIES\.\w+\.(name|body\.\d|accent\.\d)`,
   String.raw`config\.WAVES\.\d+\.(title|sub)`,
   String.raw`config\.LEVELS\.\d+\.${LEVEL}`,
-  String.raw`config\.LAST_LEVEL`, // 修仙版只开放第一关
   String.raw`config\.DIFFS\.\w+\.(name|desc)`,
   String.raw`config\.EVOLVE\.\d+\.(name|sub)`,
   String.raw`config\.UPGRADES\.\d+\.(name|desc|icon)`,
@@ -70,10 +69,9 @@ function diff(a, b, at) {
 }
 for (const f of Object.keys(hemo.mods)) diff(hemo.mods[f], xian.mods[f], f)
 
-// 上面放行了 closed 和 LAST_LEVEL，这里单独断言开放范围
+// 两个主题都要开放全部三关
 const opened = (t) => t.mods.config.LEVELS.map((l) => !l.closed).join() + '/' + t.mods.config.LAST_LEVEL
-if (opened(hemo) !== 'true,true,true/2') fail('关卡', `原版应开放全部三关，实际 ${opened(hemo)}`)
-if (opened(xian) !== 'true,false,false/0') fail('关卡', `修仙版应只开放第一关，实际 ${opened(xian)}`)
+for (const t of [hemo, xian]) if (opened(t) !== 'true,true,true/2') fail('关卡', `${t.theme.id} 应开放全部三关，实际 ${opened(t)}`)
 
 // 玩法代码在 world.ts 里，函数内部的写法逐项比较也看不出来，所以限制 src/game 只能用这几种固定写法取主题
 const KEY_USE = String.raw`storage \+ '(?:diff|meta|unlocked)'`
@@ -101,7 +99,7 @@ for (const group of ['upgrades', 'weapons']) {
 }
 
 // 提示语里的数字
-const said = (t) => Object.fromEntries(collect({ world: t.world, help: t.ui.help.rows, dup: t.ui.gacha.dup, pity: t.ui.gacha.pity, discount: t.ui.gacha.discount, waves: t.levels[0].waves }, 'text', []))
+const said = (t) => Object.fromEntries(collect({ world: t.world, help: t.ui.help.rows, dup: t.ui.gacha.dup, pity: t.ui.gacha.pity, discount: t.ui.gacha.discount, waves: t.levels.map((l) => l.waves) }, 'text', []))
 const hs = said(hemo.theme), xs = said(xian.theme)
 for (const at of new Set([...Object.keys(hs), ...Object.keys(xs)])) {
   if (digits(hs[at] ?? '') !== digits(xs[at] ?? '')) fail('数字', `${at}：原版「${hs[at]}」，修仙版「${xs[at]}」`)

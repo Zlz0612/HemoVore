@@ -34,7 +34,7 @@ export interface Corpse { active: boolean; type: EnemyType; x: number; y: number
 export interface Bullet { active: boolean; x: number; y: number; z: number; vx: number; vz: number; life: number; dmg: number; big: boolean }
 export interface Hazard { active: boolean; x: number; z: number; r: number; t: number; delay: number; dmg: number; color: 0 | 1
   /** 谁放的，只给渲染层画下落物用，不参与判定：0 其他 1 猎杀者的榴弹 2 首领的导弹 */
-  src: 0 | 1 | 2 }
+  src: 0 | 1 | 2 | 3 }
 export interface TLine { active: boolean; x: number; z: number; yaw: number; len: number; width: number; t: number; dur: number }
 /** 玩家投射物：0 血矛 1 血弹（血噬炮） 2 回旋血镰 */
 export interface Spear { active: boolean; kind: 0 | 1 | 2; x: number; y: number; z: number; dx: number; dz: number; speed: number; life: number; dmg: number; hits: number[]; bossHit: boolean; pierce: number; back: boolean; t: number }
@@ -1874,7 +1874,7 @@ function updateMutators(dt: number) {
       const lead = k < 2
       const x = lead ? p.x + p.vx * 0.6 + rand(-2, 2) : p.x + rand(-13, 13)
       const z = lead ? p.z + p.vz * 0.6 + rand(-2, 2) : p.z + rand(-13, 13)
-      if (isWalkable(x, z)) addHazard(x, z, 3.4, 1.6 + k * 0.12, 22)
+      if (isWalkable(x, z)) addHazard(x, z, 3.4, 1.6 + k * 0.12, 22, 0, 3)
     }
     flashPrompt(TX.mortar, 1.2)
     audio.gun(0.15)
@@ -1885,8 +1885,8 @@ function updateMutators(dt: number) {
     const [x, z] = PYLONS[i]
     const w = world.dwaves.find((q) => !q.active)
     if (w) Object.assign(w, { active: true, x, z, r: 2, speed: 9, maxR: 19, dmg: 12, hit: false })
-    addGlow(x, 4, z, 24, 6, 2.5, 2.2, 3.2, 0.35, 0.6)
-    addWave(x, z, 4, 0.4, 2.5, 2.2, 3.2, 1)
+    addGlow(x, 4, z, 24, 6, ...FX.shockRing, 0.35, 0.6)
+    addWave(x, z, 4, 0.4, ...FX.shockRing, 1)
   }
 }
 

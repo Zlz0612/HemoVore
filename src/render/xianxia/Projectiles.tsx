@@ -206,6 +206,22 @@ export default function Projectiles() {
       }
       lastT[i] = h.t
       if (h.src === 0) continue
+      if (h.src === 3) {
+        // 天雷：蓄势时地面窜起小电弧，最后 0.14 秒从高处劈下来，正好在判定时触地
+        const left = h.delay - h.t, fl = Math.floor(t * 26) + i * 5
+        if (left < 0.14) {
+          for (let q = 0; q < 2; q++) {
+            _q.setFromAxisAngle(UP, (fl % 3) * 0.4 + q)
+            arcs.current.setMatrixAt(ar++, _m.compose(_p.set(h.x, 0, h.z), _q, _s.set((fl & 1 ? 1 : -1) * (q ? 2 : 3.6), 17, 2.4)))
+          }
+          trail(h.x, 0.4, h.z, 0, -1, 0, 17, 2.2, 1.8, 0.9, 0.25)
+        } else if (h.t > h.delay * 0.35 && fl % 2) {
+          const a = fl * 2.4, r = h.r * (0.25 + 0.5 * ((fl * 0.37) % 1))
+          _q.setFromEuler(_e.set(0, a, 0.9))
+          arcs.current.setMatrixAt(ar++, _m.compose(_p.set(h.x + Math.sin(a) * r, 0.1, h.z + Math.cos(a) * r), _q, _s.set(1.2, 1.9, 1.2)))
+        }
+        continue
+      }
       const k = clamp01(h.t / h.delay), lx = lean[i * 2], lz = lean[i * 2 + 1]
       if (h.src === 2) {
         // 剑尖沿自己的轴线落到圈心：k=1 时正好触地
@@ -254,7 +270,7 @@ export default function Projectiles() {
       <instancedMesh ref={paper} args={[R.paper, R.mat, NB]} frustumCulled={false} />
       <instancedMesh ref={fall} args={[R.fall, R.mat, NH]} frustumCulled={false} />
       <instancedMesh ref={thunder} args={[R.thunder, R.mat, NH]} frustumCulled={false} />
-      <instancedMesh ref={arcs} args={[R.arc, R.mat, NH]} frustumCulled={false} />
+      <instancedMesh ref={arcs} args={[R.arc, R.mat, NH * 2]} frustumCulled={false} />
       {/* 排在危险预警（8）之前画，红圈永远压在光尾上面 */}
       <instancedMesh ref={streak} args={[R.quad, R.streakMat, NSTREAK]} instanceColor={R.streakColor} frustumCulled={false} renderOrder={6} />
     </>

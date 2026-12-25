@@ -22,6 +22,8 @@ export interface LevelText<Waves extends readonly TitleSub[]> {
   waves: Waves
   /** 名称必须是「A · B」：狂暴横幅会取 ` · ` 前面那段 */
   boss: NameSub
+  /** 地面阵图上的字，一格一个。没有阵图的主题不写 */
+  sigil?: string
   /** 未开放：卡片只显示序号和锁，不能进入，也不会被解锁 */
   closed?: boolean
 }
@@ -94,6 +96,8 @@ export interface ThemeRender {
   Projectiles?: Lazy
   /** Q 大招的地刺：读 fx.ts 的 ult，代替默认的小地刺 */
   Ultimate?: Lazy
+  /** 关卡天气。kind 来自 arena.ts */
+  Weather?: Lazy<{ kind: 'none' | 'rain' | 'ash' }>
 }
 
 /** 局内横幅与提示 */
@@ -211,6 +215,7 @@ export interface UIText {
   }
 }
 
+export interface MenuCam { r: number; y: number; look: number }
 export interface Theme {
   id: ThemeId
   /** localStorage 键前缀，各主题存档互不影响 */
@@ -233,8 +238,8 @@ export interface Theme {
   ui: UIText
   colors: ThemeColors
   atmos: [Atmos, Atmos, Atmos]
-  /** 标题页和选关页的环绕镜头：离场地中心的距离、机位高度、看向的高度 */
-  menuCam: { r: number; y: number; look: number }
+  /** 标题页和选关页的环绕镜头，三关各一个：离场地中心的距离、机位高度、看向的高度 */
+  menuCam: [MenuCam, MenuCam, MenuCam]
   render: ThemeRender
   /** 配乐和「血肉」音效；没写就用原版的。动态导入，别的主题不会下载 */
   sound?: () => Promise<{ default: SoundKit }>

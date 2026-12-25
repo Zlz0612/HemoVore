@@ -1,17 +1,10 @@
 // 修仙版。游戏名只写在 NAME 和 NAME_EN 这两行（标题页、标签页、局内角标都从这里取），改名改这里。
 // 描述按武器和机缘的实际效果写，不能写出不存在的功能。
-import { hemo } from './hemo'
-import type { LevelText, Theme, TitleSub } from './types'
+import type { Theme } from './types'
 
 const NAME = '噬灵'
 const NAME_EN = 'SHI LING'
 const spaced = (s: string) => [...s].join(' ')
-
-// 第二、三关未开放：玩家看不到内容，只留占位
-const none: TitleSub = { title: '未开放', sub: '' }
-const closed = <W extends readonly TitleSub[]>(waves: W): LevelText<W> => ({
-  name: '未开放', place: '', desc: '', size: '', feature: '', waves, boss: { name: '未开放 · 未开放', sub: '' }, closed: true,
-})
 
 export const xianxia: Theme = {
   id: 'xianxia',
@@ -19,7 +12,7 @@ export const xianxia: Theme = {
   page: {
     title: `${NAME} · 修仙版`,
     color: '#0c1518',
-    search: `${NAME}是一款网页 3D 动作肉鸽游戏 demo 的修仙版：从镇魔台下破封而出，斩退宗门弟子、汲取灵气、夺元壮大法身。用键盘移动、鼠标瞄准，用法宝、灵剑和噬灵地刺战斗，四劫过后迎战护宗金身。`,
+    search: `${NAME}是一款网页 3D 动作肉鸽游戏 demo 的修仙版：从镇魔台下破封而出，斩退宗门弟子、汲取灵气、夺元壮大法身。用键盘移动、鼠标瞄准，用法宝、灵剑和噬灵地刺战斗，连破三关、迎战护宗金身。`,
     icon: "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><circle cx='32' cy='32' r='25' fill='#0f2328' stroke='#4fe0c0' stroke-width='5'/><path d='M32 7a12.5 12.5 0 0 1 0 25 12.5 12.5 0 0 0 0 25 25 25 0 0 0 0-50z' fill='#4fe0c0'/></svg>",
   },
   switchTo: { id: 'hemo', label: '都市版' },
@@ -79,9 +72,34 @@ export const xianxia: Theme = {
         { title: '第四劫 · 执法堂', sub: '精英「执法剑修」：身法极快，投掷雷符，注意地面红圈' },
       ],
       boss: { name: '镇魔金身 · 初相', sub: '护宗法相 · 山门最后一道禁制' },
+      sigil: '道镇戒禁',
     },
-    closed([none, none, none, none]),
-    closed([none, none, none, none, none]),
+    {
+      name: '听雷', place: '藏锋坊', desc: '山门之后是弟子起居的坊巷。雨落不停，护山雷阵认得你的气息。',
+      size: '井字巷道 · 十二处坊门', feature: '落雷：地面红圈会定时落雷，也能劈伤敌人',
+      waves: [
+        { title: '第一劫 · 闭坊', sub: '符修守在巷口——躲到转角后面，他们就看不见你' },
+        { title: '第二劫 · 十字符阵', sub: '别站在两条巷子的交点上' },
+        { title: '第三劫 · 石甲合围', sub: '两名「镇山力士」并肩推进；巷道狭窄，引他们撞墙' },
+        { title: '第四劫 · 执法令', sub: '执法堂的剑修尽数出动' },
+      ],
+      boss: { name: '镇魔金身 · 怒相', sub: '护宗法相 · 引雷淬体，青铜为甲' },
+      sigil: '雷',
+    },
+    {
+      name: '问天', place: '天枢台', desc: '满山灵脉的尽头。天亮之前，把整座山的灵气收归一身。',
+      size: '山巅巨坪 · 中央灵炉', feature: '镇魂钟：四口钟轮流荡出冲击环，躲开或用遁影穿过',
+      waves: [
+        { title: '第一劫 · 钟鸣', sub: '他们知道你要来' },
+        { title: '第二劫 · 同门合击', sub: '力士与剑修混编' },
+        { title: '第三劫 · 焚符', sub: '雷符与爆符傀儡会把地面炸成火海' },
+        { title: '第四劫 · 四钟齐震', sub: '镇魂钟一刻不停，留意脚下的环' },
+        { title: '第五劫 · 护道死战', sub: '撑过去，就是天亮' },
+      ],
+      boss: { name: '镇魔金身 · 终相', sub: '护宗法相 · 以满山灵脉重铸的真身' },
+      // 二十八宿，从东方青龙起
+      sigil: '角亢氐房心尾箕斗牛女虚危室壁奎娄胃昴毕觜参井鬼柳星张翼轸',
+    },
   ],
 
   signs: ['镇魔', '戒律', '道', '禁地', '镇', '问道', '守戒', '镇山', '戒', '禁行', '大道', '禁', '镇邪', '持戒', '道法', '封禁'],
@@ -99,7 +117,7 @@ export const xianxia: Theme = {
     devourCd: (s) => `夺元冷却中 ${s}s`,
     devourNone: '附近没有可夺元的目标（精英需削弱至 35% 以下）',
     devourElite: (enemy) => `按 F 夺元「${enemy}」`,
-    victory: { title: '山门已破', sub: '满山灵气，尽归一身。' },
+    victory: { title: '金身已破', sub: '法相崩散，灵气尽归一身。' },
     bruteWall: '力士撞墙眩晕——趁现在！',
     bossWall: '金身撞墙——反击！',
     bossSummon: '山门钟响，弟子来援——夺元可回气血',
@@ -144,12 +162,12 @@ export const xianxia: Theme = {
       name: spaced(NAME), en: NAME_EN, tag: '夺尽满山灵气。每一缕，都让你的法身更高一尺。',
       start: '开始',
       demo: null,
-      meta: ['第一关可玩', '8 件法宝', '一局约 6–10 分钟', '键盘 + 鼠标'],
+      meta: ['3 重关卡', '8 件法宝', '每关约 6–10 分钟', '键盘 + 鼠标'],
       keys: ['**WASD** 移动', '**左键** 连击', '**右键** 灵剑', '**空格** 遁影', '**F** 夺元', '**Q** 噬灵', '**1/2/3** 切换法宝'],
       credit: 'Web Demo · React Three Fiber · 程序化音效',
     },
     levels: {
-      title: '选择关卡', sub: '目前只开放第一关 · Enter 出发 · Esc 返回', diff: '难度',
+      title: '选择关卡', sub: '通关上一关以解锁下一关 · ← → 切换 · Enter 出发 · Esc 返回', diff: '难度',
       locked: (prev) => `通关「${prev}」后解锁`,
       closed: '未开放',
       foot: (waves, hp, coin) => `${waves} 劫 + 首领 · 敌人强度 ×${hp} · 灵石 ×${coin}`,
@@ -160,7 +178,7 @@ export const xianxia: Theme = {
     upgrade: { title: '机缘', sub: '择一机缘（按 1 / 2 / 3）', rarity: { common: '凡品', rare: '灵品', epic: '玄品' }, owned: (n) => `已有 ${n}` },
     pause: { title: '暂停', resume: '继续 [Esc]', armory: '法宝阁 · 换装', restart: '重新开始本关', levels: '选择关卡', toTitle: '返回标题' },
     end: {
-      win: { title: '山门已破', sub: '满山灵气，尽归一身。' },
+      win: { title: '此关已破', sub: '金身崩散。山更深处，又有钟声响起。' },
       winFinal: { title: '山门已破', sub: '满山灵气，尽归一身。' },
       lose: { title: '你被重新封印', sub: '阵纹合拢……但执念不散。' },
       coins: '本局灵石', firstClear: '首次通关', owned: '持有', tickets: '炼器符',
@@ -236,10 +254,13 @@ export const xianxia: Theme = {
   },
   atmos: [
     { bg: '#22343a', fog: '#3d5258', fogD: 0.009, sky: '#b8d4d0', ground: '#1b2a30', key: '#ffe2b0', rim: '#7fd0c0', light: { sky: 6.2, key: 3.2, rim: 1.6, ambient: 0.9 } },
-    hemo.atmos[1], hemo.atmos[2], // 未开放
+    // 藏锋坊：雨天，天光偏靛青，暖色只留给灯笼
+    { bg: '#1c2836', fog: '#33465c', fogD: 0.0105, sky: '#a9bfdc', ground: '#1a2430', key: '#cfdcf0', rim: '#6fa8e0', light: { sky: 5.6, key: 2.6, rim: 1.9, ambient: 0.9 } },
+    // 天枢台：天将亮未亮，紫灰的底，天边一线暖光
+    { bg: '#3a3346', fog: '#6a5a6c', fogD: 0.0085, sky: '#cdbfd8', ground: '#2a2434', key: '#ffd2a4', rim: '#e8a878', light: { sky: 6.6, key: 5, rim: 1.9, ambient: 1 } },
   ],
-  // 放低机位，让殿宇、山门和远山入镜
-  menuCam: { r: 34, y: 8.5, look: 8.5 },
+  // 放低机位，让殿宇、山门和远山入镜。藏锋坊的场地小，环绕时要从屋顶上方过
+  menuCam: [{ r: 34, y: 8.5, look: 8.5 }, { r: 40, y: 21, look: 7 }, { r: 40, y: 10, look: 8.5 }],
   render: {
     City: () => import('../render/xianxia/City'),
     Blood: () => import('../render/xianxia/Blood'),
@@ -248,6 +269,7 @@ export const xianxia: Theme = {
     Enemies: () => import('../render/xianxia/Enemies'),
     Projectiles: () => import('../render/xianxia/Projectiles'),
     Ultimate: () => import('../render/xianxia/Ultimate'),
+    Weather: () => import('../render/xianxia/Weather'),
   },
   sound: () => import('./xianxia.sound'),
   load: () => import('./xianxia.load').then((m) => m.ready),

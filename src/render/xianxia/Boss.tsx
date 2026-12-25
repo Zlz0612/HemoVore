@@ -8,12 +8,13 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { world } from '../../game/world'
 import { damp } from '../../game/math'
 import { ball, box, build, cone, lathe, makeCloth, panel, plate, ring as torus, tube, type Part, type V3 } from './kit'
+import { LOOKS } from './looks'
 
 // 最大分量为 1，只表示色相；发光件都用 GOLD 上色，转赤金时整体乘 RED_GOLD / GOLD
 const GOLD = new THREE.Color(1, 0.48, 0.09)
 const RED_GOLD = new THREE.Color(1, 0.2, 0.04)
 const TINT_RED = new THREE.Color(RED_GOLD.r / GOLD.r, RED_GOLD.g / GOLD.g, RED_GOLD.b / GOLD.b)
-const BODY_GOLD = new THREE.Color(1, 1, 1)
+const WHITE = new THREE.Color(1, 1, 1)
 const BODY_RED = new THREE.Color(0.72, 0.22, 0.17)
 
 const C = { gold: '#9c5f12', pale: '#cc9236', bronze: '#4a270b', dark: '#1d0e06', cloth: '#4a0f0a', clothDeep: '#240807', silk: '#6e1a0a' } as const
@@ -650,17 +651,17 @@ export default function Boss() {
     s.flCd -= dt; s.fl = Math.max(0, s.fl - dt / 0.12)
     if (b.flash > s.last && b.flash > 0 && s.flCd <= 0) { s.fl = 1; s.flCd = 0.2 }
     s.last = b.flash
-    const pulse = 1 + s.red * 0.15 * Math.sin(t * 5)
+    const pulse = 1 + s.red * 0.15 * Math.sin(t * 5), look = LOOKS[world.level].boss // 每关的金身质地不同，发光件不变
     for (const c of mat.all) {
-      c.u.tint.value.lerpColors(BODY_GOLD, TINT_RED, s.red)
-      c.u.body.value.lerpColors(BODY_GOLD, BODY_RED, s.red)
+      c.u.tint.value.lerpColors(WHITE, TINT_RED, s.red)
+      c.u.body.value.lerpColors(look.body, BODY_RED, s.red)
       c.u.flash.value = s.fl * 0.32
     }
     mat.body.u.glow.value = s.glow * blink * pulse
     mat.cloth.u.glow.value = blink
     mat.halo.u.glow.value = s.glow * pulse * (k > 0.5 ? 0.35 + 0.3 * blink : 1)
     mat.wheel.u.glow.value = s.glow * blink * (1 + s.out * 0.5) * (down ? 0.35 + 0.15 * Math.sin(t * 9) : 1)
-    mat.crack.value = s.red * (down ? 0.75 : 1) * pulse
+    mat.crack.value = Math.max(look.crack, s.red * (down ? 0.75 : 1) * pulse)
     mat.uLag.value = s.lag; mat.uKneel.value = k; mat.uAir.value = s.air
 
     // 光束：显隐和闪动频率同 v1；外层改成普通混合，亮度略低

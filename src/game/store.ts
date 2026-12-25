@@ -1,5 +1,5 @@
 // 极简外部状态仓库：游戏循环低频推送快照给 React UI，避免每帧触发 React 渲染
-import { loadUnlocked, type Difficulty, type UpgradeDef } from './config'
+import { LAST_LEVEL, loadUnlocked, type Difficulty, type UpgradeDef } from './config'
 import { loadMeta, type DrawResult, type Meta } from './meta'
 import type { WeaponId } from './weapons'
 import { THEME, TITLE_STYLE } from '../theme'
@@ -58,10 +58,14 @@ export function saveDiff(d: Difficulty) {
   try { localStorage.setItem(DIFF_KEY, d) } catch { /* 无存储 */ }
 }
 
+const savedMeta = loadMeta()
+/** 通关过第 N 关就该解锁第 N+1 关：后面的关卡是后来才开放的，老存档只记了通关，没记解锁 */
+const unlocked = Math.min(LAST_LEVEL, Math.max(loadUnlocked(), ...savedMeta.cleared.map((i) => i + 1)))
+
 let state: UIState = {
-  phase: 'title', hp: 100, maxHp: 100, blood: 0, mass: 1, weapon: 'claw', loadout: ['claw', 'blade'], runCoins: 0, meta: loadMeta(), gacha: null, runTickets: 0, back: 'levels', wave: 0, waveTotal: 5,
+  phase: 'title', hp: 100, maxHp: 100, blood: 0, mass: 1, weapon: 'claw', loadout: ['claw', 'blade'], runCoins: 0, meta: savedMeta, gacha: null, runTickets: 0, back: 'levels', wave: 0, waveTotal: 5,
   killsLeft: 0, kills: 0, combo: 0, comboT: 0, dashReady: 1,
-  cds: { spear: [0, 1], nova: [0, 1], devour: [0, 1], dash: [0, 1] }, stunned: false, difficulty: savedDiff(), level: 0, unlocked: loadUnlocked(), justUnlocked: -1, boss: null, banner: null, prompt: null,
+  cds: { spear: [0, 1], nova: [0, 1], devour: [0, 1], dash: [0, 1] }, stunned: false, difficulty: savedDiff(), level: 0, unlocked, justUnlocked: -1, boss: null, banner: null, prompt: null,
   choices: [], owned: {}, stats: { time: 0, kills: 0, devours: 0, maxCombo: 0, maxMass: 1, damage: 0 },
   hurtPulse: 0, muted: false, quality: 'high', style: TITLE_STYLE, showHelp: true,
 }

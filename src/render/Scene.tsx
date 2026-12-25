@@ -31,12 +31,13 @@ import { TOUCH } from '../device'
 import { touchAim } from '../game/touchAim'
 
 // 主题可以逐个替换风格化渲染层的部件，没写的沿用 v1
-const R = THEME.render, MENU = THEME.menuCam
+const R = THEME.render
 const CityS = R.City ? lazy(R.City) : CityV1
 const BloodS = R.Blood ? lazy(R.Blood) : BloodV1
 const EnemiesS = R.Enemies ? lazy(R.Enemies) : EnemiesV1
 const PlayerS = R.Player ? lazy(R.Player) : PlayerV1
 const BossS = R.Boss ? lazy(R.Boss) : BossV1
+const WeatherS = R.Weather ? lazy(R.Weather) : Weather
 
 const DBG = new URLSearchParams(location.search)
 const off = (k: string) => DBG.has('no' + k)
@@ -70,7 +71,7 @@ function GameLoop() {
     const p = world.player
     const c = cur.current
     if (inMenu()) {
-      const a = world.realTime * 0.06
+      const a = world.realTime * 0.06, MENU = THEME.menuCam[store.get().level]
       camTarget.set(Math.sin(a) * MENU.r, MENU.y, Math.cos(a) * MENU.r)
       look.set(0, MENU.look, 0)
       camera.position.lerp(camTarget, c.init ? 1 - Math.exp(-2 * dt) : 1)
@@ -232,7 +233,7 @@ export function Scene() {
         </>
       )}
       {!off('fx') && <Effects />}
-      {!off('weather') && <Weather kind={LEVELS[level].arena.theme.weather} />}
+      {!off('weather') && <Suspense fallback={null}><WeatherS kind={LEVELS[level].arena.theme.weather} /></Suspense>}
       <WorldOverlay />
       {quality === 'high' && !off('post') && <PostFX demo={demo} key={style} />}
     </>

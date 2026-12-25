@@ -1,9 +1,13 @@
-// 修仙版第一关：镇魔台。布局、可走区、障碍物碰撞和出怪口全部来自 arena.ts 和 layout.ts，这里只负责长什么样。
+// 修仙版三关的场景：镇魔台、藏锋坊、天枢台。布局、可走区、障碍物碰撞和出怪口全部来自 arena.ts 和 layout.ts，这里只负责长什么样。
 //   楼栋 → 殿宇（halls.ts）    路缘 → 石栏杆      路灯 → 石灯笼      招牌 → 旌旗和匾额
 //   警车 → 石狮  轿车 → 香炉   面包车 → 倒碑      隔离墩 → 断石栏    路障警灯 → 山门牌坊
-import { Suspense, use, useMemo } from 'react'
+//   沙袋 → 剑架  集装箱 → 货垛（第三关是倒碑）    军车 → 篷车        木箱 → 封印石匣
+//   净化塔 → 镇魂钟楼          净化核心 → 灵炉和浑天仪
+import { Suspense, use, useEffect, useLayoutEffect, useMemo, useRef } from 'react'
+import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
-import { ARENAS, isWalkable, type ArenaDef, type ObstacleKind } from '../../game/arena'
+import { ARENAS, isWalkable, PYLONS, withArena, type ArenaDef, type ObstacleKind } from '../../game/arena'
+import { world } from '../../game/world'
 import { THEME } from '../../theme'
 import { buildLayout, type Layout } from '../layout'
 import { applyCutaway, shared } from '../materials'
@@ -11,15 +15,25 @@ import { Backdrop } from './Backdrop'
 import { Ground } from './Ground'
 import { buildHalls } from './halls'
 import { ball, box, build } from './kit'
+import { LOOKS, v3, type Look } from './looks'
+import { armillary, bell, belfry, BELL_Y, cargo, furnace, ORB_Y, sealBox, swordRack, wagon } from './props'
 import { canvasTex, Inst, makeStone, mat4, useModels, type Model, type ModelName } from './sceneKit'
 
 /** 画布上要写的字。书法字体按字分包，先载好再画，否则会退回系统字体 */
-const PLACE = THEME.levels[0].place
-const fonts = document.fonts.load('400 48px "Ma Shan Zheng"', THEME.signs.join('') + PLACE).catch(() => [])
+const fonts = document.fonts.load('400 48px "Ma Shan Zheng"', THEME.signs.join('') + THEME.levels.map((l) => l.place).join('')).catch(() => [])
 
-const OBSTACLE: Partial<Record<ObstacleKind, { model: ModelName; long: 'x' | 'z' }>> = {
+/** 用代码拼的障碍物，和 GLB 模型一样按名字取 */
+const CODED = { rack: swordRack, cargo, wagon, seal: sealBox, belfry, furnace }
+type PropName = ModelName | keyof typeof CODED
+/** long = 模型的长边；stretch = 沿长边拉伸，对齐碰撞盒；tall = 会挡住玩家，要镂空 */
+interface PropDef { model: PropName; long: 'x' | 'z'; stretch?: number; tall?: boolean }
+const OBSTACLE: Record<ObstacleKind, PropDef> = {
   police: { model: 'lion', long: 'z' }, car: { model: 'censer', long: 'z' }, van: { model: 'stele', long: 'z' }, barrier: { model: 'railing', long: 'x' },
+  sandbag: { model: 'rack', long: 'x' }, container: { model: 'cargo', long: 'z', tall: true }, truck: { model: 'wagon', long: 'z', tall: true },
+  crate: { model: 'seal', long: 'z' }, pylon: { model: 'belfry', long: 'z', tall: true }, core: { model: 'furnace', long: 'z', tall: true },
 }
+/** 天枢台没有货垛，原来放集装箱的地方是倒碑 */
+const STELE: PropDef = { model: 'stele', long: 'z', stretch: 3 / 2.8 }
 
 // ───────── 旌旗、匾额的字 ─────────
 const CELLS = 8
@@ -50,7 +64,7 @@ function flagAtlas(words: string[]) {
   return t
 }
 /** 匾额：黑底金字。最后一格是山门用的地名 */
-function plaqueAtlas(words: string[]) {
+function plaqueAtlas(words: string[], place: string) {
   const W = 512, H = 180
   const t = canvasTex(W, H * CELLS, (c) => {
     c.textAlign = 'center'; c.textBaseline = 'middle'
@@ -58,7 +72,7 @@ function plaqueAtlas(words: string[]) {
       c.fillStyle = '#10201f'; c.fillRect(0, i * H, W, H)
       c.strokeStyle = 'rgba(201,162,76,.55)'; c.lineWidth = 3; c.strokeRect(12, i * H + 10, W - 24, H - 20)
       c.fillStyle = '#f2d58a'
-      const text = [...(i === CELLS - 1 ? PLACE : words[i % words.length])]
+      const text = [...(i === CELLS - 1 ? place : words[i % words.length])]
       c.font = '400 142px "Ma Shan Zheng", "KaiTi", serif'
       text.forEach((ch, k) => c.fillText(ch, W / 2 + (k - (text.length - 1) / 2) * 152, i * H + H / 2 + 6))
     }
@@ -123,7 +137,7 @@ function railRuns(A: ArenaDef, L: Layout): Run[] {
     let a = (alongX ? c.x : c.z) - (alongX ? c.w : c.d) / 2, b = a + (alongX ? c.w : c.d)
     const nx = alongX ? 0 : isWalkable(c.x - 1.5, c.z) ? 1 : -1, nz = alongX ? (isWalkable(c.x, c.z - 1.5) ? 1 : -1) : 0
     for (const g of A.gates) {
-      if (alongX !== (g.dx !== 0) || Math.abs(Math.abs(alongX ? c.z : c.x) - g.half) > 2) continue
+      if (alongX !== (g.dx !== 0) || Math.abs(Math.abs(alongX ? c.z - g.z : c.x - g.x) - g.half) > 2) continue
       const end = alongX ? g.x : g.z
       if (Math.abs(b - end) < 8) b = end
       if (Math.abs(a - end) < 8) a = end
@@ -137,9 +151,10 @@ function railRuns(A: ArenaDef, L: Layout): Run[] {
   })
 }
 
-function useScene(A: ArenaDef) {
-  return useMemo(() => {
-    const L = buildLayout(A), H = buildHalls(A, L)
+function useScene(A: ArenaDef, look: Look) {
+  return useMemo(() => withArena(A, () => {
+    // 原版后两关没有招牌，这里照样要旌旗。招牌不消耗随机数，打开以后楼栋布局不变
+    const L = buildLayout({ ...A, theme: { ...A.theme, neon: true } }), H = buildHalls(A, L, look.outside)
     const white = new THREE.Color('#5a686b')
 
     // 石栏杆和下面的条石
@@ -163,7 +178,8 @@ function useScene(A: ArenaDef) {
     }
 
     // 旌旗立在路缘和台基之间；匾额挂在正对场地的檐下
-    const flags = L.signs.map((s) => {
+    const spaced = L.signs.filter((s, i) => !L.signs.slice(0, i).some((q) => Math.hypot(q.x - s.x, q.z - s.z) < 7))
+    const flags = (A === ARENAS[0] ? L.signs : spaced).map((s) => {
       const nx = Math.round(Math.sin(s.rot)), nz = Math.round(Math.cos(s.rot))
       return { m: mat4(s.x + nx * 0.55, 0.1, s.z + nz * 0.55, s.rot, 1, 1, 1), k: s.k % CELLS }
     })
@@ -172,38 +188,41 @@ function useScene(A: ArenaDef) {
     const gates = A.gates.map((g) => mat4(g.x - g.dx * 1.2, 0, g.z - g.dz * 1.2, Math.atan2(g.dx, g.dz)))
 
     // 障碍物：模型底座和碰撞盒同尺寸，只转 90 度，不缩放
-    const props: Partial<Record<ModelName, THREE.Matrix4[]>> = {}
+    const props = new Map<PropDef, THREE.Matrix4[]>()
     for (const o of A.obstacles) {
-      const p = OBSTACLE[o.kind]
-      if (!p) continue // 其他关卡的障碍物，修仙版未开放
+      const p = o.kind === 'container' && look.outside === 'clouds' ? STELE : OBSTACLE[o.kind]
       const alongZ = o.hd > o.hw
       const rot = p.long === 'x' ? (alongZ ? Math.PI / 2 : 0) : alongZ ? 0 : -Math.sign(o.x) * Math.PI / 2 // 石狮面朝场地中央
-      ;(props[p.model] ??= []).push(mat4(o.x, 0, o.z, rot))
+      const m = mat4(o.x, 0, o.z, rot, 1, 1, p.stretch ?? 1)
+      props.get(p)?.push(m) ?? props.set(p, [m])
       contact.push(mat4(o.x, 0.02, o.z, 0, o.hw + 1, 1, o.hd + 1))
     }
     return { H, rails, lamps, pools, flags, plaques, gates, props, contact }
-  }, [A])
+  }), [A, look])
 }
 
-function Structures({ A }: { A: ArenaDef }) {
+function Structures({ A, look, level }: { A: ArenaDef; look: Look; level: number }) {
   use(fonts)
-  const M = useModels(), S = useScene(A)
+  const M = useModels(), S = useScene(A, look)
   const R = useMemo(() => {
     const signs = THEME.signs
     return {
-      high: makeStone(true), low: makeStone(false),
+      high: makeStone(true, look.stone), low: makeStone(false, look.stone),
+      coded: Object.fromEntries(Object.entries(CODED).filter(([k]) => [...S.props.keys()].some((p) => p.model === k)).map(([k, f]) => [k, f()])) as Partial<Record<PropName, THREE.BufferGeometry>>,
       flag: makeFace(flagAtlas(signs.filter((_, i) => i % 2 === 0 || signs[i].length === 1)), true, true),
-      plaque: makeFace(plaqueAtlas(signs.filter((s) => s.length === 2)), false, false),
+      plaque: makeFace(plaqueAtlas(signs.filter((s) => s.length === 2), THEME.levels[level].place), false, false),
       cube: build([{ g: box(1, 1, 1).translate(0, 0.5, 0), color: '#ffffff' }]),
       rail: railParts(), quad: new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2), pool: makePool(), contact: makeContact(),
     }
-  }, [])
+  }, [look, level, S])
+  useEffect(() => () => { for (const m of [R.flag, R.plaque]) m.map?.dispose() }, [R])
   const { H } = S
+  const roofs = useMemo(() => (look.roof ? H.roofs.map(() => new THREE.Color(...look.roof!)) : undefined), [H, look])
   const solid = (name: ModelName, list: THREE.Matrix4[] | undefined, mat: THREE.Material, chunk = false) =>
     list?.length ? <Inst key={name} geo={(M[name] as Model).solid} mat={mat} list={list} chunk={chunk} /> : null
   return (
     <group>
-      {solid('hall_roof', H.roofs, R.high, true)}
+      <Inst geo={M.hall_roof.solid} mat={R.high} list={H.roofs} colors={roofs} chunk />
       {solid('hall_wall', H.walls, R.high, true)}
       {solid('hall_column', H.columns, R.high, true)}
       {solid('lantern', H.lanterns, R.high, true)}
@@ -216,21 +235,72 @@ function Structures({ A }: { A: ArenaDef }) {
       <Inst geo={M.plaque.face!} mat={R.plaque} list={S.plaques.map((p) => p.m)} cells={S.plaques.map((p) => p.k)} />
       {solid('banner', S.flags.map((f) => f.m), R.high)}
       <Inst geo={M.banner.face!} mat={R.flag} list={S.flags.map((f) => f.m)} cells={S.flags.map((f) => f.k)} />
-      {(['lion', 'censer', 'stele', 'railing'] as const).map((n) => solid(n, S.props[n], R.low))}
+      {[...S.props].map(([p, list]) => <Inst key={p.model} geo={R.coded[p.model] ?? M[p.model as ModelName].solid} mat={p.tall ? R.high : R.low} list={list} />)}
       <Inst geo={R.quad} mat={R.contact} list={S.contact} order={-1} />
       <Inst geo={R.quad} mat={R.pool} list={S.pools} order={1} />
     </group>
   )
 }
 
-export default function City({ level = 0 }: { level?: number }) {
-  const A = ARENAS[level] ?? ARENAS[0]
+// ───────── 天枢台会动的部分：四口镇魂钟、炉上的浑天仪和灵柱 ─────────
+const _m = new THREE.Matrix4(), _e = new THREE.Euler(), _q = new THREE.Quaternion(), _p = new THREE.Vector3(), _one = new THREE.Vector3(1, 1, 1), _c = new THREE.Color()
+function Summit({ look }: { look: Look }) {
+  const bells = useRef<THREE.InstancedMesh>(null!), rings = useRef<THREE.Group>(null!)
+  const R = useMemo(() => ({
+    mat: makeStone(true, look.stone), bell: bell(), rings: [2.5, 2.15, 1.8].map(armillary),
+    orb: build([{ g: ball(0.5, 14, 10), color: '#eaf7c8', glow: 1.7 }]),
+    // 灵柱：从炉口升上天，越高越淡。只加一点亮度，站在后面也看得清人
+    beam: new THREE.CylinderGeometry(1.5, 1.2, 30, 20, 1, true).translate(0, 18.8, 0),
+    beamMat: new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, uniforms: { uTime: shared.time },
+      vertexShader: 'varying vec2 vU; varying float vF; void main(){ vU = uv; vec4 mv = modelViewMatrix * vec4(position, 1.0); vF = abs(dot(normalize(normalMatrix * normal), normalize(mv.xyz))); gl_Position = projectionMatrix * mv; }',
+      fragmentShader: `varying vec2 vU; varying float vF; uniform float uTime;
+        void main(){
+          float s = 0.6 + 0.4 * sin(vU.x * 37.7 + vU.y * 9.0 - uTime * 1.4) * sin(vU.x * 12.57 - vU.y * 22.0 + uTime * 2.6);
+          gl_FragColor = vec4(${v3(look.sigil.glow)} * s * vF * vF * pow(1.0 - vU.y, 1.6) * smoothstep(0.0, 0.03, vU.y) * 0.5, 1.0); }`,
+    }),
+  }), [look])
+  const ringT = useMemo(() => new Float32Array(PYLONS.length).fill(9), []) // 每口钟敲响后过了多久
+  useLayoutEffect(() => { PYLONS.forEach((_, i) => bells.current.setColorAt(i, _c.setScalar(1))) }, [])
+  useFrame((_, rdt) => {
+    const t = shared.time.value, dt = Math.min(rdt, 0.05)
+    PYLONS.forEach(([x, z], i) => {
+      // 冲击环刚从这口钟出来，就是敲响的那一刻
+      for (const w of world.dwaves) if (w.active && w.x === x && w.z === z && w.r < 4) ringT[i] = Math.min(ringT[i], (w.r - 2) / w.speed)
+      if (world.phase === 'playing') ringT[i] += dt
+      if (ringT[i] > 2.6) ringT[i] = 9
+      const k = Math.exp(-ringT[i] * 1.5)
+      _e.set(Math.sin(ringT[i] * 7) * 0.3 * k + Math.sin(t * 0.8 + i) * 0.015, Math.atan2(-x, -z), 0, 'YXZ')
+      bells.current.setMatrixAt(i, _m.compose(_p.set(x, BELL_Y, z), _q.setFromEuler(_e), _one))
+      bells.current.setColorAt(i, _c.setScalar(1 + k * 3))
+    })
+    bells.current.instanceMatrix.needsUpdate = true
+    if (bells.current.instanceColor) bells.current.instanceColor.needsUpdate = true
+    const [a, b, c] = rings.current.children
+    a.rotation.set(Math.PI / 2 + 0.4, t * 0.25, 0); b.rotation.set(t * 0.42, 0.7, 0.3); c.rotation.set(0.5, t * -0.6, t * 0.2)
+    rings.current.position.y = ORB_Y + Math.sin(t * 0.9) * 0.12
+  })
   return (
     <group>
-      <Ground A={A} />
-      <Backdrop A={A} />
+      <instancedMesh ref={bells} args={[R.bell, R.mat, PYLONS.length]} frustumCulled={false} />
+      <group ref={rings}>
+        {R.rings.map((g, i) => <mesh key={i} geometry={g} material={R.mat} />)}
+        <mesh geometry={R.orb} material={R.mat} />
+      </group>
+      <mesh geometry={R.beam} material={R.beamMat} renderOrder={5} />
+    </group>
+  )
+}
+
+export default function City({ level = 0 }: { level?: number }) {
+  const k = ARENAS[level] ? level : 0, A = ARENAS[k], look = LOOKS[k]
+  return (
+    <group>
+      <Ground A={A} look={look} level={k} />
+      <Backdrop A={A} look={look} />
       {/* 模型没到之前先有地面和远山，不挡住角色 */}
-      <Suspense fallback={null}><Structures A={A} /></Suspense>
+      <Suspense fallback={null}><Structures A={A} look={look} level={k} /></Suspense>
+      {A.obstacles.some((o) => o.kind === 'core') && <Summit look={look} />}
     </group>
   )
 }

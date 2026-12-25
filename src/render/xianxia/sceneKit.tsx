@@ -5,7 +5,7 @@ import * as THREE from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { applyCutaway } from '../materials'
-import { makeCloth } from './kit'
+import { makeCloth, type V3 } from './kit'
 
 const NAMES = ['hall_roof', 'hall_column', 'hall_wall', 'gate', 'lantern', 'stone_lantern', 'banner', 'plaque', 'lion', 'censer', 'stele', 'railing'] as const
 export type ModelName = (typeof NAMES)[number]
@@ -47,9 +47,9 @@ function convert(scene: THREE.Object3D, glow: number): Model {
 }
 
 /** 布景材质：顶点色，压暗到月夜的亮度。cut = 挡住玩家时镂空，高的东西都要开 */
-export function makeStone(cut: boolean, body = 0.25) {
+export function makeStone(cut: boolean, body: V3) {
   const { m, u } = makeCloth({ roughness: 0.86, metalness: 0.02, rim: [0.012, 0.03, 0.03], rimPower: 3, ambient: 0.12 })
-  u.body.value.setScalar(body)
+  u.body.value.setRGB(...body)
   return cut ? applyCutaway(m) : m
 }
 

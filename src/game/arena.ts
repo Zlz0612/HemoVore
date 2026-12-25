@@ -139,6 +139,13 @@ export function setArena(i: number) {
   REG = ARENA.regions.map((g) => g.r)
 }
 
+/** 临时按指定场地算一段布局，算完立刻还原。选关页先换场景、开局才 setArena，那时 isWalkable 还指着上一关 */
+export function withArena<T>(A: ArenaDef, f: () => T): T {
+  const a = ARENA, r = REG
+  ARENA = A; REG = A.regions.map((g) => g.r)
+  try { return f() } finally { ARENA = a; REG = r }
+}
+
 export function isWalkable(x: number, z: number, margin = 0) {
   for (const [x0, x1, z0, z1] of REG) if (x >= x0 + margin && x <= x1 - margin && z >= z0 + margin && z <= z1 - margin) return true
   return false

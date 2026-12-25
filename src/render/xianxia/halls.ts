@@ -3,6 +3,7 @@
 import * as THREE from 'three'
 import { isWalkable, type ArenaDef } from '../../game/arena'
 import { mulberry32, type Bld, type Layout } from '../layout'
+import type { Look } from './looks'
 import { mat4 } from './sceneKit'
 
 /** 离可行走区多远以内盖殿宇，更远的交给山影 */
@@ -31,21 +32,23 @@ function clearLane(b: Bld, A: ArenaDef): Bld | null {
   let { x, z, w, d } = b
   for (const g of A.gates) {
     if (g.dz !== 0) {
-      if (Math.sign(z) !== Math.sign(g.z) || Math.abs(z) + d / 2 < Math.abs(g.z) || Math.abs(x) - w / 2 >= LANE) continue
-      const out = Math.abs(x) + w / 2 // 离山道中线最远的一边
+      const o = x - g.x
+      if (Math.sign(z) !== Math.sign(g.z) || Math.abs(z) + d / 2 < Math.abs(g.z) || Math.abs(o) - w / 2 >= LANE) continue
+      const out = Math.abs(o) + w / 2 // 离山道中线最远的一边
       if (out - LANE < 6) return null
-      w = out - LANE; x = Math.sign(x || 1) * (LANE + w / 2)
+      w = out - LANE; x = g.x + Math.sign(o || 1) * (LANE + w / 2)
     } else {
-      if (Math.sign(x) !== Math.sign(g.x) || Math.abs(x) + w / 2 < Math.abs(g.x) || Math.abs(z) - d / 2 >= LANE) continue
-      const out = Math.abs(z) + d / 2
+      const o = z - g.z
+      if (Math.sign(x) !== Math.sign(g.x) || Math.abs(x) + w / 2 < Math.abs(g.x) || Math.abs(o) - d / 2 >= LANE) continue
+      const out = Math.abs(o) + d / 2
       if (out - LANE < 6) return null
-      d = out - LANE; z = Math.sign(z || 1) * (LANE + d / 2)
+      d = out - LANE; z = g.z + Math.sign(o || 1) * (LANE + d / 2)
     }
   }
   return { ...b, x, z, w, d }
 }
 
-export function buildHalls(A: ArenaDef, L: Layout): HallParts {
+export function buildHalls(A: ArenaDef, L: Layout, outside: Look['outside']): HallParts {
   const rnd = mulberry32(A.seed + 7)
   const P: HallParts = { roofs: [], walls: [], columns: [], lanterns: [], boxes: [], boxColors: [], fronts: [] }
   const box = (x: number, y: number, z: number, w: number, h: number, d: number, c: THREE.Color, rot = 0) => { P.boxes.push(mat4(x, y, z, rot, w, h, d)); P.boxColors.push(c) }
@@ -96,13 +99,13 @@ export function buildHalls(A: ArenaDef, L: Layout): HallParts {
     } else roof(b, base + h, 1, Math.min(7, D * (0.4 + rnd() * 0.07)))
   }
 
-  for (const raw of L.buildings) {
+  if (outside === 'halls') for (const raw of L.buildings) {
     if (gap(raw, A) > NEAR) continue
     const b = clearLane(raw, A)
     if (b) hall(b, 0, gap(b, A) < 6)
   }
 
-  // 山门后面：石阶上山，尽头一座大殿
+  // 山门后面：石阶上山，尽头一座大殿。门很多的坊巷里，只有正对中央的四座门后面盖殿
   for (const g of A.gates) {
     const rot = Math.atan2(g.dx, g.dz), ox = -g.dx, oz = -g.dz
     // 石门槛横在两根门柱之间、出怪点外侧：玩家看得出这里是边界
@@ -113,6 +116,7 @@ export function buildHalls(A: ArenaDef, L: Layout): HallParts {
       const px = g.dz ? side * 8.2 : 0, pz = g.dx ? side * 8.2 : 0
       for (let i = 0; i < 5; i++) { const s = 3 + (i + 0.5) * 3.3; box(g.x + ox * s + px, 0, g.z + oz * s + pz, 1.3, 0.9 + i * 1.36 + 0.7, 3.2, C.rail, rot) }
     }
+    if (g.x && g.z) continue
     const s = 3.2 + N * run + 11
     hall({ x: g.x + ox * s, z: g.z + oz * s, w: g.dz ? 30 : 20, d: g.dz ? 20 : 30, h: 0 }, N * rise - PODIUM + 0.2, true, 2)
   }
