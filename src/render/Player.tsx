@@ -5,7 +5,7 @@ import * as THREE from 'three'
 import { WEAPONS, type AnimKey, type WeaponId } from '../game/weapons'
 import { world } from '../game/world'
 import { PropMeshes, RIGHT_PROPS, WHIP_SEGS, useWeaponGeos, writeWhip } from './weaponMeshes'
-import { damp, TAU } from '../game/math'
+import { angleDiff, damp, TAU } from '../game/math'
 import { makeBloodLiquid } from './materials'
 import { AnimCtl, ctlAttach, findExtreme, loadChar, makeAnimGeometry, makeAnimMaterials, type CharAsset } from './anim/charAsset'
 
@@ -96,14 +96,15 @@ export function Player() {
         ctl.advance(dt, 0)
         if (def.spin) spinYaw = -TAU * ease(Math.min(1, tt / def.dur))
       } else if (p.dashT > 0) { ctl.play('run', ctl.time, 0.06); ctl.advance(dt, 2.4) }
-      else if (p.moveSpd > 0.5) { ctl.play('run', 0, 0.18); ctl.advance(dt, Math.min(1.7, Math.max(0.7, p.moveSpd / 6.5))) }
+      else if (p.moveSpd > 0.5) { ctl.play('run', 0, 0.18); ctl.advance(dt, Math.min(1.7, Math.max(0.7, p.moveSpd / 6.5)) * p.gait) }
       else { ctl.play('idle', 0, 0.3); ctl.advance(dt) }
       if (p.hurtT > 0) flash = 1
     }
 
     // ── 根节点 ──
     root.current.position.set(p.x, 0, p.z)
-    root.current.rotation.y = p.yaw + spinYaw
+    // 整个人是一套动作，腿不能单独转：侧着跑时让身体朝移动方向偏一半
+    root.current.rotation.set(0, p.face + angleDiff(p.face, p.hip) * 0.5 + spinYaw, p.lean)
     s.vis = damp(s.vis, p.dead && s.deadT > 2.5 ? 0 : 1, 3, dt)
     root.current.scale.setScalar(p.size * (0.2 + 0.8 * s.vis) + 0.0001)
     root.current.visible = s.vis > 0.02

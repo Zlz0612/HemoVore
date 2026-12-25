@@ -7,7 +7,7 @@ import * as THREE from 'three'
 import { WEAPONS, type AnimKey, type WeaponId } from '../../game/weapons'
 import { world } from '../../game/world'
 import { WHIP_SEGS, writeWhip } from '../weaponMeshes'
-import { damp, dampAngle, lerp, TAU } from '../../game/math'
+import { angleDiff, damp, dampAngle, lerp, TAU } from '../../game/math'
 import { shared } from '../materials'
 import { HELD, Relic, useArmory } from './weapons'
 import { INK, ball, build, cone, lathe, makeCloth, plate, ring, tube, weld, type Part, type V3 } from './kit'
@@ -598,17 +598,17 @@ export default function Player() {
     const s = st.current
     const t = world.time
     root.current.position.set(p.x, 0, p.z)
-    root.current.rotation.y = p.yaw
+    root.current.rotation.y = p.face
     s.vis = damp(s.vis, p.dead ? 0 : 1, 8, dt)
     root.current.scale.setScalar(p.size * s.vis + 0.0001)
     root.current.visible = s.vis > 0.02
 
     // ── 目标姿态（同 v1）──
     let tw = 0, cr = 0, pitch = 0
-    const walkAmp = Math.min(1, p.moveSpd / 6)
-    const w = Math.sin(p.walk * 1.6)
+    const walkAmp = Math.max(Math.min(1, p.moveSpd / 6), p.stepAmp)
+    const w = Math.sin(p.walk * 1.6) * p.gait
     pose(tR, REST_R[0] + w * 0.55 * walkAmp, REST_R[1], REST_R[2]); pose(tL, REST_L[0] - w * 0.55 * walkAmp, REST_L[1], REST_L[2])
-    pitch = 0.12 * walkAmp
+    pitch = 0.12 * walkAmp * p.gait
     let lungL = -w * 0.8 * walkAmp, lungR = w * 0.8 * walkAmp
     let spinYaw = 0, spinning = false
 
@@ -642,7 +642,8 @@ export default function Player() {
     s.pitch = damp(s.pitch, pitch, 14, dt)
 
     const breathe = Math.sin(t * 2.4) * 0.02
-    body.current.rotation.set(s.pitch, s.twist, 0)
+    body.current.rotation.set(s.pitch, s.twist, p.lean)
+    body.current.position.x = Math.sin(p.lean) * HIP // 从胯部侧倾，不和腿错开
     body.current.position.y = -s.crouch * 0.5 + breathe + Math.abs(Math.sin(p.walk * 1.6)) * 0.06 * walkAmp
     armR.current.rotation.set(s.aR[0], s.aR[1], s.aR[2])
     armL.current.rotation.set(s.aL[0], s.aL[1], s.aL[2])
@@ -665,11 +666,11 @@ export default function Player() {
     let dx = p.x - s.px, dz = p.z - s.pz
     const jump = s.fresh || dx * dx + dz * dz > 25 // 开局、重置位置时不甩
     if (jump) dx = dz = 0
-    const inv = dt > 1e-4 ? 1 / dt / size : 0, cy = Math.cos(p.yaw), sy = Math.sin(p.yaw)
+    const inv = dt > 1e-4 ? 1 / dt / size : 0, cy = Math.cos(p.face), sy = Math.sin(p.face)
     const vx = (dx * cy - dz * sy) * inv, vz = (dx * sy + dz * cy) * inv, sp = Math.hypot(vx, vz)
-    const dyaw = jump ? 0 : Math.atan2(Math.sin(p.yaw - s.yaw), Math.cos(p.yaw - s.yaw))
+    const dyaw = jump ? 0 : angleDiff(s.yaw, p.face)
     const yawV = jump ? 0 : (dyaw + s.twist - s.tw) * (dt > 1e-4 ? 1 / dt : 0)
-    s.px = p.x; s.pz = p.z; s.yaw = p.yaw; s.tw = s.twist; s.fresh = false
+    s.px = p.x; s.pz = p.z; s.yaw = p.face; s.tw = s.twist; s.fresh = false
     // 速度到偏移：跑动约 0.3，冲刺封顶
     const lagK = sp > 0.01 ? Math.min(0.62, sp * 0.042) / sp : 0
     const ct = Math.cos(s.twist), sn = Math.sin(s.twist)
@@ -689,6 +690,8 @@ export default function Player() {
     body.current.updateMatrix()
     _m.copy(body.current.matrix).invert()
     const hy = HIP * Math.cos(s.pitch) + body.current.position.y, hz = HIP * Math.sin(s.pitch)
+    // 腿跟着移动方向，和上身分开转
+    const hip = angleDiff(p.face, p.hip), hc = Math.cos(hip), hs = Math.sin(hip)
     for (let i = 0; i < 2; i++) {
       const leg = i === 0 ? legR.current : legL.current, shin = i === 0 ? shinR.current : shinL.current, ang = i === 0 ? s.legR : s.legL
       const x = i === 0 ? -0.15 : 0.15, fy = HIP - (HIP - 0.075) * Math.cos(ang), fz = -HIP * Math.sin(ang)
@@ -696,11 +699,12 @@ export default function Player() {
       const down = Math.atan2(-ddz, -ddy)
       const th = down - Math.acos(clamp((THIGH * THIGH + D * D - SHIN * SHIN) / (2 * THIGH * D), -1, 1))
       const bend = Math.PI - Math.acos(clamp((THIGH * THIGH + SHIN * SHIN - D * D) / (2 * THIGH * SHIN), -1, 1))
-      leg.position.set(x, hy, hz); leg.rotation.x = th; shin.rotation.x = bend
-      const ky = hy - Math.cos(th) * THIGH, kz = hz - Math.sin(th) * THIGH
-      X.legU.value[i * 3].set(x, hy, hz).applyMatrix4(_m)
-      X.legU.value[i * 3 + 1].set(x, ky, kz).applyMatrix4(_m)
-      X.legU.value[i * 3 + 2].set(x, ky - Math.cos(th + bend) * SHIN, kz - Math.sin(th + bend) * SHIN).applyMatrix4(_m)
+      const hx = x * hc, hz1 = hz - x * hs
+      leg.position.set(hx, hy, hz1); leg.rotation.set(th, hip, 0, 'YXZ'); shin.rotation.x = bend
+      const ky = hy - Math.cos(th) * THIGH, kf = -Math.sin(th) * THIGH, ff1 = kf - Math.sin(th + bend) * SHIN
+      X.legU.value[i * 3].set(hx, hy, hz1).applyMatrix4(_m)
+      X.legU.value[i * 3 + 1].set(hx + kf * hs, ky, hz1 + kf * hc).applyMatrix4(_m)
+      X.legU.value[i * 3 + 2].set(hx + ff1 * hs, ky - Math.cos(th + bend) * SHIN, hz1 + ff1 * hc).applyMatrix4(_m)
     }
 
     // ── 法宝（同 v1）──

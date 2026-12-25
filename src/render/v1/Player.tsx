@@ -5,7 +5,7 @@ import * as THREE from 'three'
 import { WEAPONS, type AnimKey, type WeaponId } from '../../game/weapons'
 import { world } from '../../game/world'
 import { PropMeshes, RIGHT_PROPS, WHIP_SEGS, useWeaponGeos, writeWhip } from '../weaponMeshes'
-import { damp, dampAngle, lerp, TAU } from '../../game/math'
+import { angleDiff, damp, dampAngle, lerp, TAU } from '../../game/math'
 import { makeBloodLiquid, shared } from '../materials'
 
 type V3 = [number, number, number]
@@ -24,6 +24,9 @@ const ANIMS: Record<AnimKey, Anim> = {
   thrust: { wind: K([0.7, 0, -0.25], [0.2, 0, 0.3], -0.35, 0.1), hit: K([-1.55, 0, 0.05], [0.3, 0, 0.3], 0.3, 0.05, 0.25), end: K([-1.3, 0, 0.05], [0.2, 0, 0.3], 0.2) },
   shoot: { wind: K([-1.3, 0, 0.08], [0.2, 0, 0.3], 0.1), hit: K([-1.6, 0, 0.04], [0.2, 0, 0.3], 0.12, 0, -0.08), end: K([-1.45, 0, 0.06], [0.2, 0, 0.3], 0.1) },
 }
+
+/** 腿的支点：离身体中心线、离地 */
+const LEG_X = 0.2, LEG_Y = 0.86
 
 const ease = (x: number) => 1 - Math.pow(1 - x, 3)
 
@@ -90,7 +93,7 @@ export function Player() {
     const s = st.current
     const t = world.time
     root.current.position.set(p.x, 0, p.z)
-    root.current.rotation.y = p.yaw
+    root.current.rotation.y = p.face
     s.vis = damp(s.vis, p.dead ? 0 : 1, 8, dt)
     root.current.scale.setScalar(p.size * s.vis + 0.0001)
     root.current.visible = s.vis > 0.02
@@ -98,10 +101,10 @@ export function Player() {
     // ── 目标姿态 ──
     let tR: V3 = [...REST_R] as V3, tL: V3 = [...REST_L] as V3
     let tw = 0, cr = 0, pitch = 0
-    const walkAmp = Math.min(1, p.moveSpd / 6)
-    const w = Math.sin(p.walk * 1.6)
+    const walkAmp = Math.max(Math.min(1, p.moveSpd / 6), p.stepAmp)
+    const w = Math.sin(p.walk * 1.6) * p.gait
     tR[0] = w * 0.55 * walkAmp; tL[0] = -w * 0.55 * walkAmp
-    pitch = 0.12 * walkAmp
+    pitch = 0.12 * walkAmp * p.gait
     let lungL = -w * 0.8 * walkAmp, lungR = w * 0.8 * walkAmp
     let spinYaw = 0
 
@@ -136,10 +139,17 @@ export function Player() {
     s.pitch = damp(s.pitch, pitch, 14, dt)
 
     const breathe = Math.sin(t * 2.4) * 0.02
-    body.current.rotation.set(s.pitch, s.twist, 0)
+    body.current.rotation.set(s.pitch, s.twist, p.lean)
+    body.current.position.x = Math.sin(p.lean) * LEG_Y // 从胯部侧倾，不和腿错开
     body.current.position.y = -s.crouch * 0.5 + breathe + Math.abs(Math.sin(p.walk * 1.6)) * 0.06 * walkAmp
     armR.current.rotation.set(s.aR[0], s.aR[1], s.aR[2])
     armL.current.rotation.set(s.aL[0], s.aL[1], s.aL[2])
+    // 腿跟着移动方向，和上身分开转；腿的支点在身体两侧，位置也要绕身体中心转
+    const hip = angleDiff(p.face, p.hip), hc = Math.cos(hip), hs = Math.sin(hip)
+    legR.current.rotation.order = legL.current.rotation.order = 'YXZ'
+    legR.current.rotation.y = legL.current.rotation.y = hip
+    legR.current.position.x = -LEG_X * hc; legR.current.position.z = LEG_X * hs
+    legL.current.position.x = LEG_X * hc; legL.current.position.z = -LEG_X * hs
     legR.current.rotation.x = damp(legR.current.rotation.x, lungR, 20, dt)
     legL.current.rotation.x = damp(legL.current.rotation.x, lungL, 20, dt)
     head.current.rotation.x = p.devourT >= 0 ? 0.4 : -s.pitch * 0.4
@@ -268,10 +278,10 @@ export function Player() {
       </group>
       <instancedMesh ref={whip} args={[segGeo, liquid, WHIP_SEGS]} frustumCulled={false} visible={false} />
       {/* 腿 */}
-      <group ref={legR} position={[-0.2, 0.86, 0]}>
+      <group ref={legR} position={[-LEG_X, LEG_Y, 0]}>
         <mesh material={flesh.m} position={[0, -0.4, 0]}><capsuleGeometry args={[0.14, 0.55, 4, 10]} /></mesh>
       </group>
-      <group ref={legL} position={[0.2, 0.86, 0]}>
+      <group ref={legL} position={[LEG_X, LEG_Y, 0]}>
         <mesh material={flesh.m} position={[0, -0.4, 0]}><capsuleGeometry args={[0.14, 0.55, 4, 10]} /></mesh>
       </group>
     </group>

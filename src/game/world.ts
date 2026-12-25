@@ -12,6 +12,7 @@ import {
 } from './fx'
 import { audio } from './audio'
 import { down, hit, input } from './input'
+import { updateTurn } from './turn'
 import { angleDiff, clamp, dampAngle, distToSegment, pick, rand, shuffle, TAU } from './math'
 import { store, type Phase } from './store'
 import { THEME } from '../theme'
@@ -60,6 +61,10 @@ const mkPlayer = () => ({
   dashT: 0, dashCd: 0, dashDx: 0, dashDz: 0, dashId: 0, iframe: 0, hurtT: 0,
   devourT: -1, devourDur: 0, devourTarget: -1 as number, devourBoss: false,
   novaT: -1, novaWant: false, spearCd: 0, formT: 0, evolve: 0, dead: false, absorbing: 0, atkYaw: 0, inputLock: 0, novaCd: 0, devourCd: 0, stunT: 0, cdMul: 1,
+  // 预输入：这一下按早了（硬直、冷却收尾、吞噬中），记下时刻，能放了马上放
+  want: { dash: -9, attack: -9, spear: -9, devour: -9, weapon: -9, slot: -1 },
+  // 画面朝向（见 turn.ts），不参与判定：face 上身，hip 腿，gait -1 = 倒着走
+  face: Math.PI, faceV: 0, hip: Math.PI, hipV: 0, moveYaw: Math.PI, gait: 1, back: false, stepping: false, stepAmp: 0, lean: 0, castT: 0,
   // 升级属性
   dmgMul: 1, atkSpeed: 1, lifesteal: 0, absorbMul: 1, spearCount: 1, spearMul: 1, spearBoom: false,
   dashCdMul: 1, dashDmg: false, orbs: 0, corpse: false, thorns: 0, devourMul: 1, massMul: 1,
@@ -540,6 +545,7 @@ export function syncLoadout() {
 function startAttack(step: number) {
   const p = P()
   p.atkActive = true; p.atkStep = step; p.atkT = 0; p.atkHit = false; p.atkQueued = false
+  p.want.attack = -9
   p.swingId++
   const def = atkDef(step)
   const wd = W()
@@ -740,6 +746,11 @@ function attackHit() {
   if (def.lunge > 0) { p.vx += fx * def.lunge * 0.6; p.vz += fz * def.lunge * 0.6 }
 }
 
+/** 预输入保留多久（现实时间，秒） */
+const BUFFER = 0.35
+type Want = 'dash' | 'attack' | 'spear' | 'devour' | 'weapon'
+const wants = (k: Want) => world.realTime - P().want[k] < BUFFER
+
 function throwSpear() {
   const p = P()
   if (p.spearCd > 0) return
@@ -750,7 +761,7 @@ function throwSpear() {
   const aimYaw = Math.atan2(world.aimX - p.x, world.aimZ - p.z)
   const t = assistTarget(aimYaw, 24, 0.2)
   const baseYaw = t ? Math.atan2(t.x - p.x, t.z - p.z) : aimYaw
-  p.yaw = baseYaw
+  p.yaw = baseYaw; p.castT = 0.2
   for (let k = 0; k < n; k++) {
     const off = n === 1 ? 0 : (k - (n - 1) / 2) * 0.2
     const a = baseYaw + off
@@ -808,11 +819,14 @@ function gainBlood(units: number) {
   p.mass = Math.min(MAX_MASS, p.mass + (units * 0.00072 * p.massMul) / p.mass)
 }
 
-function updatePlayer(dt: number) {
+/** raw：不受慢动作影响的时间，只给硬直用 */
+function updatePlayer(dt: number, raw: number) {
   const p = P()
   if (p.dead) return
   p.iframe -= dt; p.hurtT -= dt; p.dashCd -= dt; p.spearCd -= dt; p.formT -= dt
-  p.novaCd -= dt; p.devourCd -= dt; p.stunT -= dt
+  p.novaCd -= dt; p.devourCd -= dt; p.castT -= dt
+  // 硬直按现实时间走：否则撞上击杀慢动作会被成倍拉长，像卡住一样
+  p.stunT -= raw
   // 尺寸平滑
   p.size += (p.mass - p.size) * Math.min(1, dt * 2.5)
   p.maxHp = Math.max(p.maxHp, 0)
@@ -835,9 +849,20 @@ function updatePlayer(dt: number) {
 
   // 吞噬途中按的大招先记下，吞完立刻放
   if (hit('KeyQ')) p.novaWant = true
+  const now = world.realTime
+  if (hit('Space', 'ShiftLeft', 'ShiftRight')) p.want.dash = now
+  if (input.lmbPressed && p.inputLock <= 0) p.want.attack = now
+  if (input.rmbPressed) p.want.spear = now
+  if (hit('KeyF', 'KeyE') && p.devourT < 0) p.want.devour = now
+  // 滚轮拨一下会连发好几个事件，换武器的间隔里多出来的不记，免得多切一把
+  if (hit('Tab', 'Digit1', 'Digit2', 'Digit3') || (hit('Wheel') && p.formT <= -FORM_CD + 0.25)) {
+    p.want.weapon = now
+    p.want.slot = hit('Digit1') ? 0 : hit('Digit2') ? 1 : hit('Digit3') ? 2 : -1
+  }
 
   // ── 吞噬中 ──
   if (p.devourT >= 0) {
+    p.moveSpd = 0; world.devourHint = -1
     updateDevour(dt)
     return
   }
@@ -859,13 +884,15 @@ function updatePlayer(dt: number) {
   p.inputLock -= dt
 
   // 武器切换：1/2/3 直选，Tab / 滚轮轮换
-  if (hit('Tab', 'Digit1', 'Digit2', 'Digit3', 'Wheel') && p.formT <= -FORM_CD + 0.25 && p.loadout.length > 1) {
-    const want = hit('Digit1') ? 0 : hit('Digit2') ? 1 : hit('Digit3') ? 2 : (p.slot + 1) % p.loadout.length
+  if (wants('weapon') && p.formT <= -FORM_CD + 0.25 && p.loadout.length > 1) {
+    const want = p.want.slot >= 0 ? p.want.slot : (p.slot + 1) % p.loadout.length
+    p.want.weapon = -9
     if (want !== p.slot && want < p.loadout.length) equipSlot(want)
   }
 
   // 冲刺
-  if (hit('Space', 'ShiftLeft', 'ShiftRight') && p.dashCd <= 0 && p.stunT <= 0) {
+  if (wants('dash') && p.dashCd <= 0 && p.stunT <= 0) {
+    p.want.dash = -9
     const dx = ml > 0 ? mx : Math.sin(p.yaw), dz = ml > 0 ? mz : Math.cos(p.yaw)
     p.dashT = 0.17; p.dashDx = dx; p.dashDz = dz; p.iframe = Math.max(p.iframe, 0.3)
     p.dashCd = DASH_CD * p.dashCdMul; p.dashId++
@@ -881,7 +908,11 @@ function updatePlayer(dt: number) {
     const de = bossOk || p.devourCd > 0 ? null : findDevour()
     world.devourHint = bossOk ? -2 : de ? de.id : -1
   }
-  if (hit('KeyF', 'KeyE')) tryDevour()
+  // 大招起手时先等它放完；冷却马上就好时也等一下，不急着提示
+  if (wants('devour') && p.novaT < 0) {
+    const left = BUFFER - (world.realTime - p.want.devour)
+    if (world.devourHint === -2 || p.devourCd <= 0 || p.devourCd > left) { p.want.devour = -9; tryDevour() }
+  }
   if (p.devourT >= 0) return
 
   // 血爆
@@ -900,14 +931,14 @@ function updatePlayer(dt: number) {
   }
 
   // 血矛
-  if ((input.rmbPressed || input.rmb) && p.novaT < 0 && p.stunT <= 0) throwSpear()
+  if ((wants('spear') || input.rmb) && p.novaT < 0 && p.stunT <= 0 && p.spearCd <= 0) { p.want.spear = -9; throwSpear() }
 
   // 武器攻击
   if (p.atkActive) {
     const def = atkDef(p.atkStep)
     p.atkT += dt * p.atkSpeed
     if (!p.atkHit && p.atkT >= def.hitAt) { p.atkHit = true; attackHit() }
-    if (input.lmbPressed && p.atkT > def.dur * 0.1) p.atkQueued = true
+    if (input.lmbPressed) p.atkQueued = true
     if (p.atkT >= def.dur) {
       p.atkActive = false
       p.nextStep = (p.atkStep + 1) % W().combo.length
@@ -917,7 +948,7 @@ function updatePlayer(dt: number) {
   } else {
     p.comboIdle += dt
     if (p.comboIdle > 0.55) p.nextStep = 0
-    if ((input.lmbPressed || input.lmb) && p.novaT < 0 && p.dashT <= 0 && p.inputLock <= 0 && p.stunT <= 0) startAttack(p.nextStep)
+    if ((wants('attack') || input.lmb) && p.novaT < 0 && p.dashT <= 0 && p.inputLock <= 0 && p.stunT <= 0) startAttack(p.nextStep)
   }
 
   // 移动
@@ -947,6 +978,7 @@ function updatePlayer(dt: number) {
   pushOutObstacles(p, pRadius())
   clampWalkable(p, pRadius())
   p.moveSpd = Math.hypot(vx, vz)
+  if (p.moveSpd > 0.5) p.moveYaw = Math.atan2(vx, vz)
   p.walk += p.moveSpd * dt * 0.9 / Math.max(0.8, p.size * 0.8)
 
   // 吸收血泊
@@ -1017,7 +1049,7 @@ function tryDevour() {
   if (b.active && b.state === 'execute' && Math.hypot(b.x - p.x, b.z - p.z) < R + b.radius + 1.5) {
     p.devourT = 0; p.devourDur = 2.6; p.devourBoss = true; p.devourTarget = -1
     b.state = 'devoured'; b.devourT = 0
-    p.atkActive = false
+    p.atkActive = false; p.dashT = 0
     audio.devour(); audio.roar(0.9)
     slow(2.6, 0.45)
     store.set({ prompt: null })
@@ -1029,7 +1061,7 @@ function tryDevour() {
   best.state = 'grabbed'; best.t = 0
   p.devourT = 0; p.devourDur = best.def.elite ? 0.95 : 0.55; p.devourTarget = best.id; p.devourBoss = false
   p.devourCd = DEVOUR_CD * p.cdMul
-  p.atkActive = false
+  p.atkActive = false; p.dashT = 0
   p.iframe = Math.max(p.iframe, p.devourDur + 0.2)
   audio.devour()
   slow(0.25, 0.35)
@@ -1890,7 +1922,8 @@ export function step(realDt: number) {
   if (world.phase !== 'playing' && world.phase !== 'dead' && world.phase !== 'victory') return
   // 时间缩放：顿帧 + 慢动作
   let scale = 1
-  if (world.hitstop > 0) { world.hitstop -= realDt; scale = 0.04 }
+  const frozen = world.hitstop > 0
+  if (frozen) { world.hitstop -= realDt; scale = 0.04 }
   else if (world.slowT > 0) { world.slowT -= realDt; scale = world.slowF }
   if (world.slowT <= 0) world.slowF = 1
   const dt = Math.min(realDt, 1 / 30) * scale
@@ -1898,7 +1931,11 @@ export function step(realDt: number) {
   if (world.phase === 'playing') world.stats.time += dt
 
   updateNav(dt, P().x, P().z)
-  updatePlayer(dt)
+  updatePlayer(dt, frozen ? dt : Math.min(realDt, 1 / 30))
+  {
+    const p = P()
+    if (!p.dead) updateTurn(p, dt, p.atkActive ? (atkDef(p.atkStep).hitAt - p.atkT) / p.atkSpeed : -1)
+  }
   updateEnemies(dt)
   updateBoss(dt)
   updateProjectiles(dt)
